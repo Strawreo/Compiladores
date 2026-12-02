@@ -1,0 +1,32 @@
+// Grammar version 3: supports all three DSL examples, including list defaults.
+
+start: declaration+
+
+declaration: dataset_decl
+           | model_decl
+           | experiment_decl
+
+dataset_decl: "Dataset" CNAME ":" CNAME "{" interface_method+ "}"
+model_decl: "Model" CNAME ":" CNAME "{" interface_method+ "}"
+experiment_decl: "Experiment" CNAME ":" CNAME "{" interface_method+ "}"
+
+interface_method: "method" CNAME "(" parameter_list ")" "->" CNAME ";"
+parameter_list: parameter ("," parameter)*
+parameter: CNAME CNAME ("=" default_value)?
+
+?default_value: CNAME
+              | SIGNED_NUMBER
+              | ESCAPED_STRING
+              | list_literal
+
+list_literal: "[" list_items "]"
+list_items: default_value ("," default_value)*
+
+%import common.CNAME
+%import common.SIGNED_NUMBER
+%import common.ESCAPED_STRING
+%import common.WS
+
+COMMENT: /\/\/[^\n]*/
+%ignore COMMENT
+%ignore WS
