@@ -1,0 +1,24 @@
+// Interfaces necessárias para gerar a avaliação sem gráficos ou autocorrelação.
+
+Dataset TimeSeries: pollution {
+    method source(String path = "pollutn.txt") -> TimeSeries;
+    method split(Real train = 0.6, Real validation = 0.2, Real test = 0.2) -> Partitions;
+    method normalize_min_max(Partition fit_on = train) -> TimeSeries;
+    method create_lags(Integer dimension, Integer step_ahead) -> SupervisedDataset;
+    method add_intercept(Train train = ones, Validation validation = zeros, Test test = ones) -> Partitions;
+}
+
+Model LinearRegression: linear_regression {
+    method train(Train X, Target Y) -> LinearRegression;
+    method predict(Dataset X) -> Prediction;
+}
+
+Experiment ValidationSearch: pollution_forecast {
+    method run(
+        TimeSeries data = pollution,
+        LinearRegression model = linear_regression,
+        Integer max_dimension = 30,
+        Integer step_ahead = 1,
+        Metric validation_metric = MSE
+    ) -> TestEvaluation;
+}

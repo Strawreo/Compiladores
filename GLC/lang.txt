@@ -1,0 +1,66 @@
+//  cada programa nessa linguagem é divido em: Dados, Modelos e Experimentos
+//  em dados, nos definimos quais dados o modelo usa (carregamos os dados) 
+//  e definimos como ele lida com esses dados
+//  em dados ocorre a normalização e também definimos como os dados serão separados
+
+Dataset TimeSeries {
+	load("pullutn.txt")
+	
+	normalize_min_max()
+	
+	method split {
+		Train train = this[dim:trainSize][1:] // ou timeSeries[dim:trainSize][1:]
+		train.append_collumn(Ones)
+		Target trainTarget = datasetShifted[dim:trainSize][0] or this ?
+		
+		Validation valid = datasetShifted[trainSize:(validSize+trainSize)][1:]
+		valid.append_collumn(Zeros)
+		Target validTarget = datasetShifted[trainSize:(validSize+trainSize)][0]
+		
+		Test test = datasetShifted[(validSize+trainSize):][1:]
+		test.append_collumn(Ones)
+		Target testTarget = datasetShifted[(validSize+trainSize):][0]
+	}
+}
+
+// todo modelo deve ter um metodo train e um metodo predict
+
+Model LinearRegression {
+	// todo modelo tem um atributo __Coefs__, que representa os coeficientes do modelo
+	
+	method train(Train X, Target Y) {
+		Matrix X_inv = X^+  or p_inv(X)
+		__Coefs__ = X_inv @ Y
+	}
+	
+	method predict(Dataset X) {
+		return __Coefs__ @ X^T	
+	}
+}
+
+Experiment experimento1 {
+	int dimension = 30
+	int stepahead = 1
+	
+	for lag in (1, dimension+stepahead) {
+		add_lag(timeSeries.train, lag)
+		model.train(timeSeries.train, timeSeries.trainTarget)
+		
+		Prediction predVal = model.predict(timeSeries.val)
+		Loss lag_loss += MSE(predVal, timeSeries.valTarget)
+		
+		__Losses__ += lag_loss
+		
+		if (erro < bestValue) {
+			Loss bestValue = lag_loss
+			Model bestModel = model
+			Test bestTest = test
+			Target testTargetBest = testTarget
+		}
+	}
+
+	Prediction predTest = model.predict(bestTest)
+	
+	Loss mse_test = MSE(predTest, testTargetBest)
+	
+}

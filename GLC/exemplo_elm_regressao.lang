@@ -1,0 +1,38 @@
+// Regressao ELM para CPU_Performance.xlsx.
+
+Dataset Tabular: cpu_performance {
+    method source(String path = "CPU_Performance.xlsx") -> Tabular;
+    method select_features(Integer drop_initial_columns = 2, Integer exclude_final_columns = 2) -> FeatureMatrix;
+    method select_target(Integer drop_initial_columns = 2, Integer offset_from_end = 2) -> Target;
+    method split(Real train = 0.6, Real validation = 0.2, Real test = 0.2) -> Partitions;
+    method normalize_min_max(
+        Partition fit_on = train,
+        ScalingScope feature_scope = all_partitions,
+        TargetScalingScope target_scope = train_and_validation,
+        TargetScalingScope test_target_scope = unchanged
+    ) -> NormalizedPartitions;
+}
+
+Model ExtremeLearningMachineRegressor: cpu_elm {
+    method train(
+        FeatureMatrix X,
+        Target Y,
+        Integer hidden_neurons,
+        ActivationFunction activation = sigmoid,
+        RandomInitialization weights = numpy_uniform,
+        RandomInitialization bias = numpy_uniform
+    ) -> TrainedModel;
+    method predict(FeatureMatrix X) -> Prediction;
+}
+
+Experiment ELMRegression: cpu_elm_experiment {
+    method run(
+        Tabular data = cpu_performance,
+        ExtremeLearningMachineRegressor model = cpu_elm,
+        IntegerList hidden_neurons = [10, 20, 30, 40, 50],
+        Integer python_random_seed = 10,
+        Metric validation_metric = MSE,
+        Metric test_metric = MSE,
+        TargetRestoration test_predictions = training_target_min_max
+    ) -> RegressionEvaluation;
+}

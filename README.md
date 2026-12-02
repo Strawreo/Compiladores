@@ -1,0 +1,176 @@
+# Linguagem para modelos de Machine Learning
+
+Esta linguagem descreve três tipos de bloco: `Dataset` (dados), `Model`
+(modelo) e `Experiment` (experimento). A gramática está em
+[`language.lark`](./language.lark); a versão 2, que cobre os dois exemplos
+atuais, está em [`language_v2.lark`](./language_v2.lark); a versão 3, que
+também aceita listas de valores padrão, está em
+[`language_v3.lark`](./language_v3.lark). O esboço original é preservado em
+[`lang.txt`](./lang.txt); ele ilustra a ideia inicial, mas ainda contém corpos
+algorítmicos e não segue a gramática declarativa atual. Os exemplos são
+[`exemplo_pollutn.lang`](./exemplo_pollutn.lang) (série temporal),
+[`exemplo_perceptron.lang`](./exemplo_perceptron.lang) (perceptron) e
+[`exemplo_elm_regressao.lang`](./exemplo_elm_regressao.lang) (ELM para
+regressão).
+
+## Blocos e funções de interface
+
+Todo bloco é delimitado por `{` e `}` e contém somente declarações de
+funções de interface. Para corresponder ao exemplo atual, cada bloco tem um
+tipo, um nome após `:`, ao menos uma função; cada função tem parâmetros,
+retorno e termina com `;`:
+
+```text
+method nome(Tipo parametro, Tipo opcional = valor) -> TipoDeRetorno;
+```
+
+Uma declaração não tem corpo: não pode conter atribuições, chamadas, laços,
+condicionais ou código algorítmico. Exemplos de cabeçalhos são
+`Dataset TimeSeries: pollution`, `Model LinearRegression: linear` e
+`Experiment ValidationSearch: pollution_forecast`.
+
+### Dados (`Dataset`)
+
+O bloco de dados declara interfaces para:
+
+- indicar a origem, como um arquivo;
+- definir as proporções de treino, validação e teste;
+- declarar pré-processamentos e em qual partição ajustá-los;
+- caracterizar os dados (por exemplo, série temporal ou dados tabulares).
+
+Exemplo:
+
+```text
+Dataset TimeSeries: pollution {
+    method source(String path = "pollutn.txt") -> TimeSeries;
+    method split(Real train = 0.6, Real validation = 0.2, Real test = 0.2) -> Partitions;
+    method normalize_min_max(Partition fit_on = train) -> TimeSeries;
+}
+```
+
+### Modelos (`Model`)
+
+Um modelo declara as interfaces `train` e `predict`. Seus parâmetros e tipos
+de retorno descrevem o contrato; o bloco não contém a implementação do
+algoritmo.
+
+```text
+Model LinearRegression: linear {
+    method train(Train X, Target Y) -> LinearRegression;
+    method predict(Dataset X) -> Prediction;
+}
+```
+
+### Experimentos (`Experiment`)
+
+O experimento declara a interface de alto nível que configura e executa o
+fluxo de avaliação. A busca por hiperparâmetros, a seleção do melhor modelo e
+a avaliação final são responsabilidades do compilador, não um corpo escrito
+na linguagem.
+
+```text
+Experiment ValidationSearch: pollution_experiment {
+    method run(
+        TimeSeries data = pollution,
+        LinearRegression model = linear,
+        Integer dimension = 30,
+        Integer step_ahead = 1,
+        Metric validation_metric = MSE
+    ) -> TestEvaluation;
+}
+```
+
+## Exemplo: previsão da série de poluição
+
+[`exemplo_pollutn.lang`](./exemplo_pollutn.lang) declara as mesmas etapas
+computacionais principais de [`codigo_fausto.py`](./codigo_fausto.py), sem
+plotagem nem autocorrelação:
+
+1. carregar `pollutn.txt`;
+2. separar 60% para treino, 20% para validação e o restante para teste;
+3. ajustar a normalização min-max usando o treino e aplicá-la ao conjunto;
+4. gerar janelas de defasagens variando a dimensão de 1 a 30;
+5. treinar regressão linear por pseudoinversa;
+6. selecionar a dimensão de menor MSE de validação e avaliar o modelo
+   selecionado no teste.
+
+Para gerar código equivalente, o compilador precisa associar as interfaces
+declaradas a regras de geração. Neste exemplo, `run` representa o fluxo
+completo acima, `train`/`predict` representam a regressão linear e as funções
+do `Dataset` representam carregamento, divisão, normalização e criação das
+janelas. A gramática define apenas a forma sintática dessas declarações; este
+repositório ainda não implementa a tradução para Python.
+
+## Exemplo: perceptron para XOR
+
+[`exemplo_perceptron.lang`](./exemplo_perceptron.lang) declara uma fonte
+tabular com a tabela-verdade XOR (`X = [[0,0], [0,1], [1,0], [1,1]]` e
+`Y = [0,1,1,0]`) e um `KernelPerceptron`. A assinatura de `train` mantém os
+parâmetros configuráveis de [`pereptron.py`](./pereptron.py): limiar `0.6`,
+taxa de aprendizado `0.01`, deslocamento do kernel `1`, grau do kernel `2` e
+inicialização aleatória dos pesos. O experimento declara a execução do
+treinamento; não descreve a transformação do kernel, as atualizações dos
+pesos, a condição de parada ou a plotagem, que são responsabilidade do código
+gerado/compilador.
+
+Como no exemplo de série temporal, este arquivo descreve as interfaces e os
+parâmetros, mas ainda não pode ser traduzido automaticamente: o compilador
+precisa implementar a associação entre esses contratos e o Python de destino.
+
+## Exemplo: Extreme Learning Machine para regressão
+
+[`exemplo_elm_regressao.lang`](./exemplo_elm_regressao.lang) declara a origem
+`CPU_Performance.xlsx`, a seleção das colunas, a divisão 60/20/20 e a
+normalização min-max usada pelo código em
+[`codigo_MLP.py`](./codigo_MLP.py). Apesar do nome do arquivo e dos imports
+comentados de `MLPRegressor`, o código executável usa Extreme Learning Machine
+para regressão. O modelo expõe somente `train` e
+`predict`. A lista de neurônios ocultos `[10, 20, 30, 40, 50]`, a sigmoide,
+a inicialização aleatória uniforme e a semente `10` são parâmetros de
+interface; a seleção pelo MSE de validação e a avaliação de teste ficam a
+cargo do código gerado. A interface do experimento também declara a
+restauração da escala original das previsões de teste usando os limites do
+alvo calculados no treino.
+
+O exemplo não descreve a pseudoinversa, a construção da camada oculta, a
+normalização ou o treinamento como algoritmo. Essas operações pertencem ao
+compilador/backend. Em particular, `python_random_seed = 10` reflete
+`random.seed(10)` no arquivo Python; o código também usa `np.random.rand`
+para inicializar pesos e bias sem semear o gerador NumPy.
+
+## Sintaxe coberta pela gramática atual
+
+Parâmetros usam `Tipo nome`; cada parâmetro pode receber como valor padrão
+somente um identificador, um número (inclusive com sinal), uma string entre
+aspas duplas ou uma lista desses valores. A gramática não inclui expressões
+nem operadores — aritméticos, matriciais, lógicos ou de comparação — porque
+eles não são necessários para descrever as interfaces dos exemplos. Também
+não inclui chamadas, indexação ou fatias. Comentários de linha começam com
+`//`.
+
+A gramática da versão 3 aceita os três exemplos acima e permanece
+intencionalmente mínima: só reconhece blocos nomeados e assinaturas com
+parâmetros, valores padrão simples ou listas e tipo de retorno. Ela valida a
+sintaxe, mas não gera Python. Para ampliar a linguagem, atualize a gramática e
+esta documentação em conjunto. Restrições semânticas, como validar que as
+proporções de split somam 1, continuam sendo responsabilidade futura do
+compilador.
+
+## Um compilador para os três exemplos
+
+Um único compilador pode atender aos exemplos usando um parser comum e regras
+de geração específicas para cada fluxo: regressão linear em
+[`exemplo_pollutn.lang`](./exemplo_pollutn.lang), perceptron com kernel em
+[`exemplo_perceptron.lang`](./exemplo_perceptron.lang) e ELM para regressão em
+[`exemplo_elm_regressao.lang`](./exemplo_elm_regressao.lang). A
+[`language_v3.lark`](./language_v3.lark) reconhece a sintaxe dos três; porém,
+ela não gera Python, e o compilador ainda não está implementado.
+
+Para gerar código equivalente, será necessário definir e implementar o
+significado das interfaces e associá-las aos algoritmos de cada modelo.
+Também há detalhes que as declarações atuais não especificam por completo:
+por exemplo, os valores da tabela XOR estão em comentários e referências
+simbólicas, não como dados interpretados pela gramática. O compilador precisará
+conhecer essa fonte ou recebê-la explicitamente. Portanto, a arquitetura
+comum é viável, mas a gramática e os exemplos, isoladamente, ainda não bastam
+para gerar os três programas.
