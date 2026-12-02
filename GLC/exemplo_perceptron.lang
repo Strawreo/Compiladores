@@ -21,8 +21,7 @@ Model KernelPerceptron: xor_perceptron {
 
 Experiment XORClassification: xor_experiment {
     method run(
-        Tabular features = xor_truth_table,
-        Target labels = xor_labels,
+        Tabular features = xor,
         KernelPerceptron model = xor_perceptron
     ) -> TrainingResult;
 }
