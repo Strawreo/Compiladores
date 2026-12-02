@@ -108,7 +108,12 @@ tabular com a tabela-verdade XOR (`X = [[0,0], [0,1], [1,0], [1,1]]` e
 `Y = [0,1,1,0]`) e um `KernelPerceptron`. A assinatura de `train` mantém os
 parâmetros configuráveis de [`pereptron.py`](./pereptron.py): limiar `0.6`,
 taxa de aprendizado `0.01`, deslocamento do kernel `1`, grau do kernel `2` e
-inicialização aleatória dos pesos. O experimento declara a execução do
+inicialização aleatória dos pesos. O experimento recebe o próprio `Dataset`
+como `Tabular features = xor` e o modelo como `KernelPerceptron model =
+xor_perceptron`; não há parâmetro separado para os rótulos, porque o bloco
+`xor` já declara `targets`. Os nomes `"xor_truth_table"` e `"xor_labels"`
+aparecem apenas como strings dentro do `Dataset`, não como blocos que possam
+ser referenciados. O experimento declara a execução do
 treinamento; não descreve a transformação do kernel, as atualizações dos
 pesos, a condição de parada ou a plotagem, que são responsabilidade do código
 gerado/compilador.
@@ -153,8 +158,8 @@ intencionalmente mínima: só reconhece blocos nomeados e assinaturas com
 parâmetros, valores padrão simples ou listas e tipo de retorno. Ela valida a
 sintaxe, mas não gera Python. Para ampliar a linguagem, atualize a gramática e
 esta documentação em conjunto. Restrições semânticas, como validar que as
-proporções de split somam 1, continuam sendo responsabilidade futura do
-compilador.
+proporções de split somam 1, ficam a cargo do
+[analisador semântico](#analisador-semântico).
 
 ## Um compilador para os três exemplos
 
@@ -169,8 +174,86 @@ ela não gera Python, e o compilador ainda não está implementado.
 Para gerar código equivalente, será necessário definir e implementar o
 significado das interfaces e associá-las aos algoritmos de cada modelo.
 Também há detalhes que as declarações atuais não especificam por completo:
-por exemplo, os valores da tabela XOR estão em comentários e referências
-simbólicas, não como dados interpretados pela gramática. O compilador precisará
-conhecer essa fonte ou recebê-la explicitamente. Portanto, a arquitetura
-comum é viável, mas a gramática e os exemplos, isoladamente, ainda não bastam
-para gerar os três programas.
+por exemplo, os valores da tabela XOR estão em comentários e em strings
+(`"xor_truth_table"`, `"xor_labels"`), não como dados interpretados pela
+gramática. O compilador precisará conhecer essa fonte ou recebê-la
+explicitamente. Portanto, a arquitetura comum é viável, mas a gramática e os
+exemplos, isoladamente, ainda não bastam para gerar os três programas.
+
+## Analisador semântico
+
+[`Compilador/semantic.py`](./Compilador/semantic.py) é a etapa entre o parser
+e o interpretador. Ele recebe o `Program` de
+[`Compilador/ast.py`](./Compilador/ast.py), monta a tabela de símbolos e
+verifica as regras abaixo. Não gera nem executa código. **Erros** impedem a
+execução; **avisos** não.
+
+```bash
+# analisar um arquivo (código de saída 1 se houver erros)
+python -m Compilador.semantic GLC/exemplo_pollutn.lang
+python -m Compilador.semantic GLC/exemplo_pollutn.lang --json
+
+# testes
+python -m unittest discover -s Compilador/tests -t .
+```
+
+```python
+from Compilador.semantic import analyze, analyze_source
+
+result = analyze(program)        # Program vindo de parser.parse_source
+result = analyze_source(texto)   # parse + análise
+result.raise_if_errors()         # levanta SemanticError se houver erros
+```
+
+### Códigos
+
+| Código | Tipo | Regra |
+|---|---|---|
+| E101 | erro | nome de instância duplicado |
+| E102 | erro | método duplicado no mesmo bloco |
+| E103 | erro | parâmetro duplicado no mesmo método |
+| E201 | erro | `Model` sem `train` ou `predict` |
+| E202 | erro | `Experiment` sem `run` |
+| E301 | erro | o tipo do parâmetro é o de um bloco declarado, mas o identificador não é um bloco declarado |
+| E302 | erro | o identificador aponta para um bloco de tipo diferente do tipo do parâmetro |
+| E401 | erro | valor incompatível com o tipo: `Integer` só inteiro; `Real` inteiro ou decimal; `String` só string; `IntegerList` lista de inteiros |
+| E402 | erro | valor fora do tipo enumerado (ex.: `Metric`, `Partition`) |
+| E501 | erro | proporção de `split` fora de [0, 1] ou soma diferente de 1 (tolerância `1e-9`) |
+| E502 | erro | `hidden_neurons`, `max_dimension` ou `step_ahead` ≤ 0 |
+| W601 | aviso | identificador com tipo desconhecido: não é possível verificar |
+| W602 | aviso | `split` com proporção sem valor padrão: a soma não pode ser verificada |
+| W603 | aviso | `Dataset` ou `Model` não referenciado por nenhum `Experiment` |
+| W604 | aviso | `IntegerList` vazia |
+| W605 | aviso | intercepto `zeros` em `add_intercept` (reproduz o código original de poluição, que parece ter um bug) |
+
+Os valores válidos dos tipos enumerados, os métodos obrigatórios e os
+parâmetros que devem ser positivos ficam em dicionários no topo de
+`semantic.py` (`ENUM_TYPES`, `REQUIRED_METHODS`, `POSITIVE_PARAMS`).
+
+### Formato do resultado
+
+`analyze` devolve um `SemanticResult` (dataclasses; `to_dict()` e `to_json()`
+geram JSON):
+
+```text
+SemanticResult
+  ok        bool: True se não houver erros
+  errors    [Diagnostic]
+  warnings  [Diagnostic]
+  symbols   SymbolTable { blocks: {nome: BlockSymbol} }
+  program   o Program recebido, intacto (fora do JSON)
+
+Diagnostic   { code, severity, message, line, col, location }
+             location ex.: "pollution_forecast.run(step_ahead)"
+BlockSymbol  { category, type, name, methods: {nome: MethodSymbol}, line, col }
+MethodSymbol { name, return_type, params: [ParamSymbol], line, col }
+ParamSymbol  { type, name, default: ResolvedValue | null, line, col }
+ResolvedValue{ kind, value, raw, ref, line, col }
+  kind: int | real | string | int_list | list | enum | ref | ident | invalid
+  value: já convertido (ex.: "0.6" -> 0.6, "[10, 20]" -> [10, 20])
+  ref:  {category, type, name} do bloco, quando kind = "ref"
+```
+
+Exemplo: em `exemplo_pollutn.lang`, o parâmetro `data` de `run` vira
+`{"kind": "ref", "value": "pollution", "ref": {"category": "Dataset",
+"type": "TimeSeries", "name": "pollution"}}`.
