@@ -351,24 +351,8 @@ class SemanticAnalyzer:
             )
             return make("invalid", _plain(d))
 
-        if ptype == "Integer":
-            if _is_int_literal(d):
-                return make("int", _number(d.value))
-            return incompatible("um inteiro")
-        if ptype == "Real":
-            if d.kind == "number":
-                return make("real", float(d.value))
-            return incompatible("um número inteiro ou decimal")
-        if ptype == "String":
-            if d.kind == "string":
-                return make("string", d.value)
-            return incompatible("uma string")
-        if ptype == "IntegerList":
-            if d.kind != "list" or not all(_is_int_literal(i) for i in d.value):
-                return incompatible("uma lista de inteiros")
-            if not d.value:
-                self.warn("W604", f"IntegerList '{param.name}' está vazia", d, loc)
-            return make("int_list", [int(i.value) for i in d.value])
+        if ptype in PRIMITIVE_TYPES:
+            return self._check_primitive(param, loc, make, incompatible)
 
         # Tipo de bloco tem prioridade sobre enum de mesmo nome.
         if ptype in self.block_types:
@@ -408,6 +392,30 @@ class SemanticAnalyzer:
         if d.kind == "string":
             return make("string", d.value)
         return make("list", _plain(d))
+
+    def _check_primitive(self, param, loc, make, incompatible) -> ResolvedValue:
+        d = param.default
+        ptype = param.ptype
+        if ptype == "Integer":
+            if _is_int_literal(d):
+                return make("int", _number(d.value))
+            return incompatible("um inteiro")
+        if ptype == "Real":
+            if d.kind == "number":
+                return make("real", float(d.value))
+            return incompatible("um número inteiro ou decimal")
+        if ptype == "String":
+            if d.kind == "string":
+                return make("string", d.value)
+            return incompatible("uma string")
+        if ptype == "IntegerList":
+            if d.kind != "list" or not all(_is_int_literal(i) for i in d.value):
+                return incompatible("uma lista de inteiros")
+            if not d.value:
+                self.warn("W604", f"IntegerList '{param.name}' está vazia", d, loc)
+            return make("int_list", [int(i.value) for i in d.value])
+        # Falha alto se alguém incluir um tipo em PRIMITIVE_TYPES sem dar a regra.
+        raise NotImplementedError(f"tipo primitivo sem regra de compatibilidade: {ptype}")
 
     def _resolve_ref(self, block, param, loc, make, required):
         d = param.default
