@@ -1,37 +1,7 @@
-"""Analisador semântico da DSL de ML (etapa entre o parser e o interpretador).
+"""Analisador semântico da DSL de ML, entre o parser e o interpretador.
 
-Recebe o ``Program`` de ``Compilador/ast.py`` (produzido por ``parser.py``),
-monta a tabela de símbolos e verifica as regras semânticas. Não gera nem
-executa código.
-
-Uso::
-
-    from Compilador.semantic import analyze, analyze_source
-
-    result = analyze(program)          # Program já parseado
-    result = analyze_source(texto)     # parse + análise
-    if not result.ok:
-        for diag in result.errors:
-            print(diag)
-    result.to_json()                   # tabela + diagnósticos em JSON
-
-Erros (código ``E...``) impedem a execução; avisos (``W...``) não.
-
-Códigos:
-    E101 nome de instância duplicado      E102 método duplicado no bloco
-    E103 parâmetro duplicado no método    E201 Model sem train/predict
-    E202 Experiment sem run               E301 referência a bloco inexistente
-    E302 bloco referenciado de outro tipo E401 valor incompatível com o tipo
-    E402 valor fora do tipo enumerado     E501 proporções de split inválidas
-    E502 parâmetro que deve ser > 0
-    W601 identificador de tipo desconhecido (não verificável)
-    W602 split sem valor padrão (soma não verificável)
-    W603 Dataset/Model não referenciado por nenhum Experiment
-    W604 IntegerList vazia                W605 intercepto de zeros em add_intercept
-
-CLI::
-
-    python -m Compilador.semantic arquivo.lang [--json]
+Erros (E...) impedem a execução; avisos (W...) não. Códigos e formato da
+saída estão no README, seção "Analisador semântico".
 """
 
 from __future__ import annotations
@@ -43,16 +13,11 @@ from typing import Any, Dict, List, Optional
 
 from .ast import DatasetDecl, ExperimentDecl, ModelDecl, Program
 
-# ====================================================================== #
-# Configuração (edite aqui para estender a linguagem)
-# ====================================================================== #
+# Configuração: edite aqui para estender a linguagem.
 
-#: Tipos primitivos com regra de compatibilidade própria.
 PRIMITIVE_TYPES = {"Integer", "Real", "String", "IntegerList"}
 
-#: Tipos enumerados -> valores válidos (identificadores).
-#: Preenchido a partir de exemplo_pollutn.lang, exemplo_perceptron.lang e
-#: exemplo_elm_regressao.lang.
+# Valores tirados dos três exemplos em GLC/.
 ENUM_TYPES: Dict[str, set] = {
     "Partition": {"train", "validation", "test"},
     "Metric": {"MSE"},
@@ -62,34 +27,27 @@ ENUM_TYPES: Dict[str, set] = {
     "WeightInitialization": {"random"},
     "RandomInitialization": {"numpy_uniform"},
     "TargetRestoration": {"training_target_min_max"},
-    # Coluna de intercepto em add_intercept. Train/Validation/Test também
-    # aparecem como tipos de dado sem valor padrão (ex.: `Train X`); a
-    # verificação de enum só ocorre quando há valor padrão.
+    # Coluna de intercepto de add_intercept. Como `Train X` também é tipo
+    # de dado, o enum só é checado quando há valor padrão.
     "Train": {"ones", "zeros"},
     "Validation": {"ones", "zeros"},
     "Test": {"ones", "zeros"},
 }
 
-#: Métodos obrigatórios por categoria de bloco.
 REQUIRED_METHODS: Dict[str, tuple] = {
     "Model": ("train", "predict"),
     "Experiment": ("run",),
 }
 
-#: Parâmetros (por nome) cujos valores numéricos devem ser > 0.
 POSITIVE_PARAMS = {"hidden_neurons", "max_dimension", "step_ahead"}
 
-#: Métodos cujos parâmetros são proporções que somam 1.
 SPLIT_METHODS = {"split"}
 SPLIT_TOLERANCE = 1e-9
 
-#: Método de intercepto e valor suspeito (W605).
+# W605: o script original de poluição usa zeros na validação, o que parece
+# bug. Decisão do grupo: avisar, sem impedir a execução.
 INTERCEPT_METHOD = "add_intercept"
 SUSPICIOUS_INTERCEPT_VALUE = "zeros"
-
-# ====================================================================== #
-# Estruturas de saída (serializáveis em JSON via to_dict / to_json)
-# ====================================================================== #
 
 ERROR = "error"
 WARNING = "warning"
@@ -98,11 +56,11 @@ WARNING = "warning"
 @dataclass
 class Diagnostic:
     code: str
-    severity: str  # "error" | "warning"
+    severity: str
     message: str
     line: Optional[int] = None
     col: Optional[int] = None
-    location: str = ""  # ex.: "pollution_forecast.run(step_ahead)"
+    location: str = ""
 
     def __str__(self):
         pos = f"linha {self.line}, coluna {self.col}" if self.line else "posição desconhecida"
@@ -113,20 +71,13 @@ class Diagnostic:
 
 @dataclass
 class ResolvedValue:
-    """Valor padrão já convertido e classificado.
-
-    kind:
-        int | real | string | int_list | list  -> literal convertido
-        enum   -> identificador válido do tipo enumerado do parâmetro
-        ref    -> identificador que aponta para um bloco (ver ``ref``)
-        ident  -> identificador não verificável (tipo desconhecido)
-        invalid -> valor rejeitado por algum erro (ver ``errors``)
-    """
+    """kind: int, real, string, int_list, list, enum, ref (ver ``ref``),
+    ident (tipo desconhecido, não verificável) ou invalid (gerou erro)."""
 
     kind: str
     value: Any
     raw: Any
-    ref: Optional[Dict[str, str]] = None  # {"category", "type", "name"}
+    ref: Optional[Dict[str, str]] = None
     line: Optional[int] = None
     col: Optional[int] = None
 
@@ -157,9 +108,9 @@ class MethodSymbol:
 
 @dataclass
 class BlockSymbol:
-    category: str  # "Dataset" | "Model" | "Experiment"
-    type: str      # ex.: "TimeSeries"
-    name: str      # nome da instância, ex.: "pollution"
+    category: str
+    type: str
+    name: str
     methods: Dict[str, MethodSymbol] = field(default_factory=dict)
     line: Optional[int] = None
     col: Optional[int] = None
@@ -189,8 +140,6 @@ class SymbolTable:
 
 
 class SemanticError(Exception):
-    """Levantada por ``SemanticResult.raise_if_errors`` quando há erros."""
-
     def __init__(self, result: "SemanticResult"):
         self.result = result
         lines = [str(d) for d in result.errors]
@@ -204,7 +153,7 @@ class SemanticResult:
     symbols: SymbolTable
     errors: List[Diagnostic] = field(default_factory=list)
     warnings: List[Diagnostic] = field(default_factory=list)
-    #: A mesma AST recebida, intacta (não entra no JSON).
+    # Fora do JSON: o codegen continua consumindo a AST original.
     program: Optional[Program] = field(default=None, repr=False, compare=False)
 
     @property
@@ -229,10 +178,6 @@ class SemanticResult:
         return json.dumps(self.to_dict(), **kwargs)
 
 
-# ====================================================================== #
-# Analisador
-# ====================================================================== #
-
 _CATEGORY = {DatasetDecl: "Dataset", ModelDecl: "Model", ExperimentDecl: "Experiment"}
 
 
@@ -249,7 +194,6 @@ def _pos(node):
 
 
 def _number(raw):
-    """Converte o texto de SIGNED_NUMBER em int ou float."""
     return float(raw) if "." in raw else int(raw)
 
 
@@ -258,7 +202,6 @@ def _is_int_literal(default):
 
 
 def _plain(default):
-    """DefaultValue -> valor Python simples (para listas/literais)."""
     if default.kind == "number":
         return _number(default.value)
     if default.kind == "list":
@@ -280,11 +223,10 @@ class SemanticAnalyzer:
         self.errors: List[Diagnostic] = []
         self.warnings: List[Diagnostic] = []
         self.table = SymbolTable()
-        self.block_types: Dict[str, str] = {}  # tipo -> categoria
-        self.referenced: set = set()           # blocos referenciados por Experiments
-        self.declared: Dict[str, tuple] = {}   # nome -> (categoria, tipo), 1ª declaração
+        self.block_types: Dict[str, str] = {}
+        self.referenced: set = set()
+        self.declared: Dict[str, tuple] = {}
 
-    # -------------------------------------------------------------- #
     def error(self, code, message, node=None, location=""):
         line, col = _pos(node)
         self.errors.append(Diagnostic(code, ERROR, message, line, col, location))
@@ -293,12 +235,11 @@ class SemanticAnalyzer:
         line, col = _pos(node)
         self.warnings.append(Diagnostic(code, WARNING, message, line, col, location))
 
-    # -------------------------------------------------------------- #
     def analyze(self, program: Program) -> SemanticResult:
         decls = list(program.declarations)
 
-        # Passo 1: declarações de blocos (nomes e tipos), para permitir
-        # referências a blocos declarados depois do uso.
+        # Coleta todos os blocos antes, para aceitar referência a bloco
+        # declarado depois do uso. Em nome duplicado, vale o primeiro.
         first_decl = {}
         for decl in decls:
             category = _CATEGORY[type(decl)]
@@ -316,13 +257,11 @@ class SemanticAnalyzer:
                 first_decl[decl.name] = decl
                 self.declared[decl.name] = (category, _block_type(decl))
 
-        # Passo 2: conteúdo de cada bloco.
         for decl in decls:
             block = self._analyze_block(decl)
             if first_decl.get(decl.name) is decl:
                 self.table.blocks[decl.name] = block
 
-        # Passo 3: blocos não usados.
         for block in self.table.blocks.values():
             if block.category in ("Dataset", "Model") and block.name not in self.referenced:
                 self.warn(
@@ -339,7 +278,6 @@ class SemanticAnalyzer:
             program=program,
         )
 
-    # -------------------------------------------------------------- #
     def _analyze_block(self, decl) -> BlockSymbol:
         category = _CATEGORY[type(decl)]
         line, col = _pos(decl)
@@ -396,9 +334,6 @@ class SemanticAnalyzer:
             self._check_split(method, loc)
         return msym
 
-    # -------------------------------------------------------------- #
-    # Tipos dos valores padrão
-    # -------------------------------------------------------------- #
     def _check_default(self, block, method, param, loc) -> ResolvedValue:
         d = param.default
         ptype = param.ptype
@@ -416,7 +351,6 @@ class SemanticAnalyzer:
             )
             return make("invalid", _plain(d))
 
-        # Primitivos
         if ptype == "Integer":
             if _is_int_literal(d):
                 return make("int", _number(d.value))
@@ -436,13 +370,12 @@ class SemanticAnalyzer:
                 self.warn("W604", f"IntegerList '{param.name}' está vazia", d, loc)
             return make("int_list", [int(i.value) for i in d.value])
 
-        # Referência a bloco (tipo do parâmetro é o tipo de um bloco declarado)
+        # Tipo de bloco tem prioridade sobre enum de mesmo nome.
         if ptype in self.block_types:
             if d.kind != "ident":
                 return incompatible(f"o nome de um bloco do tipo {ptype}")
             return self._resolve_ref(block, param, loc, make, required=True)
 
-        # Enumerados
         if ptype in ENUM_TYPES:
             valid = ENUM_TYPES[ptype]
             if d.kind != "ident":
@@ -466,7 +399,8 @@ class SemanticAnalyzer:
                 )
             return make("enum", d.value)
 
-        # Tipo desconhecido
+        # Tipo desconhecido: literais passam; identificador só é checado se
+        # for nome de bloco.
         if d.kind == "ident":
             return self._resolve_ref(block, param, loc, make, required=False)
         if d.kind == "number":
@@ -504,13 +438,11 @@ class SemanticAnalyzer:
                 d, loc,
             )
             return make("invalid", d.value)
+        # W603 conta só referências feitas por Experiments.
         if block.category == "Experiment":
             self.referenced.add(d.value)
         return make("ref", d.value, {"category": category, "type": btype, "name": d.value})
 
-    # -------------------------------------------------------------- #
-    # Regras de domínio
-    # -------------------------------------------------------------- #
     def _check_domain(self, method, param, loc):
         if param.name not in POSITIVE_PARAMS:
             return
@@ -557,7 +489,6 @@ class SemanticAnalyzer:
                 method, loc,
             )
 
-    # -------------------------------------------------------------- #
     @staticmethod
     def _list(values):
         return ", ".join(sorted(values))
@@ -572,13 +503,11 @@ class SemanticAnalyzer:
 
 
 def analyze(program: Program) -> SemanticResult:
-    """Analisa um ``Program`` (de ``parser.parse_source``)."""
     return SemanticAnalyzer().analyze(program)
 
 
 def analyze_source(text: str) -> SemanticResult:
-    """Faz o parse de ``text`` e analisa. Erros de sintaxe (``LexerError``,
-    ``ParseError``) são propagados sem alteração."""
+    """LexerError e ParseError do parser são propagados sem tratamento."""
     from .parser import parse_source
 
     return analyze(parse_source(text))

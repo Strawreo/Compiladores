@@ -26,7 +26,7 @@ def codes(diags):
     return [d.code for d in diags]
 
 
-# Programa mínimo válido, usado como base dos casos inválidos.
+# Base válida: cada teste altera um trecho para disparar uma regra.
 MODEL = """
 Model LinearRegression: lr {
     method train(Train X, Target Y) -> LinearRegression;
@@ -121,8 +121,7 @@ class InvalidFileTest(unittest.TestCase):
         self.assertEqual((e.line, e.col), (24, 28))
         self.assertIn("xor_truth_table", e.message)
         self.assertEqual(e.location, "xor_experiment.run(features)")
-        # Target não é tipo de bloco: xor_labels não é verificável (aviso);
-        # e o Dataset xor fica sem referência.
+        # Target não é tipo de bloco, então xor_labels vira W601, não E301.
         self.assertEqual(sorted(codes(r.warnings)), ["W601", "W603"])
 
     def test_raise_if_errors(self):
@@ -142,12 +141,11 @@ class RulesTest(unittest.TestCase):
     def test_valid_base(self):
         self.check(program())
 
-    # --- duplicações -------------------------------------------------
     def test_e101_duplicate_instance(self):
         r = self.check(program() + "Dataset Tabular: lr { method f(Integer a = 1) -> X; }",
                        errors=["E101"])
         self.assertIn("lr", r.errors[0].message)
-        # a primeira declaração continua na tabela
+        # Em nome duplicado, vale a primeira declaração.
         self.assertEqual(r.symbols.get("lr").category, "Model")
 
     def test_e102_duplicate_method(self):
@@ -163,7 +161,6 @@ Model LinearRegression: lr {
     def test_e103_duplicate_param(self):
         self.check(program("Integer a = 1, Real a = 2.0"), errors=["E103"])
 
-    # --- contratos ---------------------------------------------------
     def test_e201_model_without_predict(self):
         src = DATASET + """
 Model LinearRegression: lr { method train(Train X) -> LinearRegression; }
@@ -184,7 +181,6 @@ Experiment Search: exp {
 }"""
         self.check(src, errors=["E202"])
 
-    # --- referências -------------------------------------------------
     def test_e301_missing_block(self):
         src = DATASET + MODEL + """
 Experiment Search: exp {
@@ -206,7 +202,6 @@ Experiment Search: exp {
     def test_forward_reference(self):
         self.check(experiment("Integer step_ahead = 1") + DATASET + MODEL)
 
-    # --- tipos -------------------------------------------------------
     def test_integer_rejects_decimal(self):
         self.check(program("Integer n = 2.5"), errors=["E401"])
 
@@ -233,7 +228,6 @@ Experiment Search: exp {
     def test_list_in_scalar_type(self):
         self.check(program("Integer n = [1, 2]"), errors=["E401"])
 
-    # --- enumerados --------------------------------------------------
     def test_enum_valid_and_invalid(self):
         self.check(program("Metric m = MSE, Partition p = validation"))
         r = self.check(program("Metric m = MAE"), errors=["E402"])
@@ -247,7 +241,6 @@ Experiment Search: exp {
         finally:
             ENUM_TYPES["Metric"].discard("MAE")
 
-    # --- domínio -----------------------------------------------------
     def split_src(self, params):
         return DATASET.replace(
             "-> TimeSeries;",
