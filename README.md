@@ -1,16 +1,16 @@
 # Linguagem para modelos de Machine Learning
 
 Esta linguagem descreve três tipos de bloco: `Dataset` (dados), `Model`
-(modelo) e `Experiment` (experimento). A gramática está em
-[`language.lark`](./language.lark); a versão 2, que cobre os dois exemplos
-atuais, está em [`language_v2.lark`](./language_v2.lark); a versão 3, que
-também aceita listas de valores padrão, está em
-[`language_v3.lark`](./language_v3.lark). O esboço original é preservado em
-[`lang.txt`](./lang.txt); ele ilustra a ideia inicial, mas ainda contém corpos
+(modelo) e `Experiment` (experimento). A gramática atual é a
+versão 3, que também aceita listas de valores padrão, e está em
+[`GLC/language_v3.lark`](./GLC/language_v3.lark) (com cópia idêntica em
+[`Compilador/grammar.lark`](./Compilador/grammar.lark)); as versões 1 e 2 não
+estão no repositório. O esboço original é preservado em
+[`GLC/lang.txt`](./GLC/lang.txt); ele ilustra a ideia inicial, mas ainda contém corpos
 algorítmicos e não segue a gramática declarativa atual. Os exemplos são
-[`exemplo_pollutn.lang`](./exemplo_pollutn.lang) (série temporal),
-[`exemplo_perceptron.lang`](./exemplo_perceptron.lang) (perceptron) e
-[`exemplo_elm_regressao.lang`](./exemplo_elm_regressao.lang) (ELM para
+[`GLC/exemplo_pollutn.lang`](./GLC/exemplo_pollutn.lang) (série temporal),
+[`GLC/exemplo_perceptron.lang`](./GLC/exemplo_perceptron.lang) (perceptron) e
+[`GLC/exemplo_elm_regressao.lang`](./GLC/exemplo_elm_regressao.lang) (ELM para
 regressão).
 
 ## Blocos e funções de interface
@@ -82,8 +82,8 @@ Experiment ValidationSearch: pollution_experiment {
 
 ## Exemplo: previsão da série de poluição
 
-[`exemplo_pollutn.lang`](./exemplo_pollutn.lang) declara as mesmas etapas
-computacionais principais de [`codigo_fausto.py`](./codigo_fausto.py), sem
+[`GLC/exemplo_pollutn.lang`](./GLC/exemplo_pollutn.lang) declara as mesmas etapas
+computacionais principais de [`GLC/codigo_pollutn.py`](./GLC/codigo_pollutn.py), sem
 plotagem nem autocorrelação:
 
 1. carregar `pollutn.txt`;
@@ -103,10 +103,10 @@ repositório ainda não implementa a tradução para Python.
 
 ## Exemplo: perceptron para XOR
 
-[`exemplo_perceptron.lang`](./exemplo_perceptron.lang) declara uma fonte
+[`GLC/exemplo_perceptron.lang`](./GLC/exemplo_perceptron.lang) declara uma fonte
 tabular com a tabela-verdade XOR (`X = [[0,0], [0,1], [1,0], [1,1]]` e
 `Y = [0,1,1,0]`) e um `KernelPerceptron`. A assinatura de `train` mantém os
-parâmetros configuráveis de [`pereptron.py`](./pereptron.py): limiar `0.6`,
+parâmetros configuráveis de [`GLC/codigo_pereptron.py`](./GLC/codigo_pereptron.py): limiar `0.6`,
 taxa de aprendizado `0.01`, deslocamento do kernel `1`, grau do kernel `2` e
 inicialização aleatória dos pesos. O experimento recebe o próprio `Dataset`
 como `Tabular features = xor` e o modelo como `KernelPerceptron model =
@@ -124,11 +124,11 @@ precisa implementar a associação entre esses contratos e o Python de destino.
 
 ## Exemplo: Extreme Learning Machine para regressão
 
-[`exemplo_elm_regressao.lang`](./exemplo_elm_regressao.lang) declara a origem
+[`GLC/exemplo_elm_regressao.lang`](./GLC/exemplo_elm_regressao.lang) declara a origem
 `CPU_Performance.xlsx`, a seleção das colunas, a divisão 60/20/20 e a
 normalização min-max usada pelo código em
-[`codigo_MLP.py`](./codigo_MLP.py). Apesar do nome do arquivo e dos imports
-comentados de `MLPRegressor`, o código executável usa Extreme Learning Machine
+[`GLC/codigo_elm_regressao.py`](./GLC/codigo_elm_regressao.py). Apesar dos
+imports comentados de `MLPRegressor`, o código executável usa Extreme Learning Machine
 para regressão. O modelo expõe somente `train` e
 `predict`. A lista de neurônios ocultos `[10, 20, 30, 40, 50]`, a sigmoide,
 a inicialização aleatória uniforme e a semente `10` são parâmetros de
@@ -165,10 +165,10 @@ proporções de split somam 1, ficam a cargo do
 
 Um único compilador pode atender aos exemplos usando um parser comum e regras
 de geração específicas para cada fluxo: regressão linear em
-[`exemplo_pollutn.lang`](./exemplo_pollutn.lang), perceptron com kernel em
-[`exemplo_perceptron.lang`](./exemplo_perceptron.lang) e ELM para regressão em
-[`exemplo_elm_regressao.lang`](./exemplo_elm_regressao.lang). A
-[`language_v3.lark`](./language_v3.lark) reconhece a sintaxe dos três; porém,
+[`GLC/exemplo_pollutn.lang`](./GLC/exemplo_pollutn.lang), perceptron com kernel em
+[`GLC/exemplo_perceptron.lang`](./GLC/exemplo_perceptron.lang) e ELM para regressão em
+[`GLC/exemplo_elm_regressao.lang`](./GLC/exemplo_elm_regressao.lang). A
+[`GLC/language_v3.lark`](./GLC/language_v3.lark) reconhece a sintaxe dos três; porém,
 ela não gera Python, e o compilador ainda não está implementado.
 
 Para gerar código equivalente, será necessário definir e implementar o
