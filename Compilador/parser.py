@@ -63,48 +63,52 @@ class Parser:
         self.consume("DATASET")
         dtype = self.consume("CNAME").value
         self.consume("COLON")
-        name = self.consume("CNAME").value
+        name_tok = self.consume("CNAME")
+        name = name_tok.value
         self.consume("LBRACE")
         methods = []
         while self.peek().type != "RBRACE":
             methods.append(self.parse_interface_method())
         self.consume("RBRACE")
-        return DatasetDecl(dtype, name, methods)
+        return DatasetDecl(dtype, name, methods, name_tok.line, name_tok.col)
 
     def parse_model_decl(self):
         self.consume("MODEL")
         mtype = self.consume("CNAME").value
         self.consume("COLON")
-        name = self.consume("CNAME").value
+        name_tok = self.consume("CNAME")
+        name = name_tok.value
         self.consume("LBRACE")
         methods = []
         while self.peek().type != "RBRACE":
             methods.append(self.parse_interface_method())
         self.consume("RBRACE")
-        return ModelDecl(mtype, name, methods)
+        return ModelDecl(mtype, name, methods, name_tok.line, name_tok.col)
 
     def parse_experiment_decl(self):
         self.consume("EXPERIMENT")
         etype = self.consume("CNAME").value
         self.consume("COLON")
-        name = self.consume("CNAME").value
+        name_tok = self.consume("CNAME")
+        name = name_tok.value
         self.consume("LBRACE")
         methods = []
         while self.peek().type != "RBRACE":
             methods.append(self.parse_interface_method())
         self.consume("RBRACE")
-        return ExperimentDecl(etype, name, methods)
+        return ExperimentDecl(etype, name, methods, name_tok.line, name_tok.col)
 
     def parse_interface_method(self):
         self.consume("METHOD")
-        name = self.consume("CNAME").value
+        name_tok = self.consume("CNAME")
+        name = name_tok.value
         self.consume("LPAREN")
         params = self.parse_parameter_list()
         self.consume("RPAREN")
         self.consume("ARROW")
         return_type = self.consume_type().value
         self.consume("SEMI")
-        return MethodDecl(name, params, return_type)
+        return MethodDecl(name, params, return_type, name_tok.line, name_tok.col)
 
     def parse_parameter_list(self):
         params = []
@@ -118,26 +122,27 @@ class Parser:
 
     def parse_parameter(self):
         ptype = self.consume_type().value
-        name = self.consume("CNAME").value
+        name_tok = self.consume("CNAME")
+        name = name_tok.value
         default = None
         if self.peek().type == "EQ":
             self.consume("EQ")
             default = self.parse_default_value()
-        return Parameter(ptype, name, default)
+        return Parameter(ptype, name, default, name_tok.line, name_tok.col)
 
     def parse_default_value(self):
         tok = self.peek()
         if tok.type == "CNAME":
             self.consume()
-            return DefaultValue(tok.value, "ident")
+            return DefaultValue(tok.value, "ident", tok.line, tok.col)
         if tok.type == "SIGNED_NUMBER":
             self.consume()
-            return DefaultValue(tok.value, "number")
+            return DefaultValue(tok.value, "number", tok.line, tok.col)
         if tok.type == "ESCAPED_STRING":
             self.consume()
             # strip surrounding quotes
             val = tok.value[1:-1]
-            return DefaultValue(val, "string")
+            return DefaultValue(val, "string", tok.line, tok.col)
         if tok.type == "LBRACKET":
             return self.parse_list_literal()
         raise ParseError(
@@ -146,7 +151,7 @@ class Parser:
         )
 
     def parse_list_literal(self):
-        self.consume("LBRACKET")
+        open_tok = self.consume("LBRACKET")
         items = []
         if self.peek().type != "RBRACKET":
             items.append(self.parse_default_value())
@@ -154,7 +159,7 @@ class Parser:
                 self.consume("COMMA")
                 items.append(self.parse_default_value())
         self.consume("RBRACKET")
-        return DefaultValue(items, "list")
+        return DefaultValue(items, "list", open_tok.line, open_tok.col)
 
 
 def parse_source(text):

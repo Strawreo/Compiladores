@@ -1,0 +1,28 @@
+// Inválido de propósito: versão antiga do exemplo do perceptron.
+// xor_truth_table não é um bloco declarado -> E301.
+
+Dataset Tabular: xor {
+    method features(String source = "xor_truth_table") -> Tabular;
+    method targets(String source = "xor_labels") -> Target;
+}
+
+Model KernelPerceptron: xor_perceptron {
+    method train(
+        Tabular X,
+        Target Y,
+        Real threshold = 0.6,
+        Real learning_rate = 0.01,
+        Real kernel_offset = 1,
+        Integer kernel_degree = 2,
+        WeightInitialization initialization = random
+    ) -> KernelPerceptron;
+    method predict(Tabular X) -> Prediction;
+}
+
+Experiment XORClassification: xor_experiment {
+    method run(
+        Tabular features = xor_truth_table,
+        Target labels = xor_labels,
+        KernelPerceptron model = xor_perceptron
+    ) -> TrainingResult;
+}
