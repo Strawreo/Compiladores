@@ -72,23 +72,31 @@ def analise_semantica(ast):
     declared = {}
 
     def position(node):
-        if isinstance(node, dict):
-            return node.get("line"), node.get("col")
-        if node.data in categories:
-            token = node.children[1]
-        elif node.data == "method":
-            token = node.children[0]
-        elif node.data == "parameter":
-            token = node.children[1]
-        else:
-            return node.meta.line, node.meta.column
+        match bool(isinstance(node, dict)):
+            case True:
+                return (node.get('line'), node.get('col'))
+        match bool(node.data in categories):
+            case True:
+                token = node.children[1]
+            case False:
+                match bool(node.data == 'method'):
+                    case True:
+                        token = node.children[0]
+                    case False:
+                        match bool(node.data == 'parameter'):
+                            case True:
+                                token = node.children[1]
+                            case False:
+                                return (node.meta.line, node.meta.column)
         return token.line, token.column
 
     def name(node):
-        if node.data in categories:
-            return str(node.children[1])
-        if node.data == "method":
-            return str(node.children[0])
+        match bool(node.data in categories):
+            case True:
+                return str(node.children[1])
+        match bool(node.data == 'method'):
+            case True:
+                return str(node.children[0])
         return str(node.children[1])
 
     def methods(node):
@@ -102,8 +110,9 @@ def analise_semantica(ast):
         return node.children[2] if len(node.children) > 2 else None
 
     def value(node):
-        if node.data == "list":
-            return node.children[0].children if node.children else []
+        match bool(node.data == 'list'):
+            case True:
+                return node.children[0].children if node.children else []
         raw = str(node.children[0])
         return raw[1:-1] if node.data == "string" else raw
 
@@ -111,20 +120,24 @@ def analise_semantica(ast):
         return float(raw) if "." in raw else int(raw)
 
     def plain(node):
-        if node.data == "number":
-            return number(value(node))
-        if node.data == "list":
-            return [plain(item) for item in value(node)]
+        match bool(node.data == 'number'):
+            case True:
+                return number(value(node))
+        match bool(node.data == 'list'):
+            case True:
+                return [plain(item) for item in value(node)]
         return value(node)
 
     def is_integer(node):
         return node.data == "number" and "." not in value(node)
 
     def show(node):
-        if node.data == "string":
-            return f'"{value(node)}"'
-        if node.data == "list":
-            return "[" + ", ".join(show(item) for item in value(node)) + "]"
+        match bool(node.data == 'string'):
+            case True:
+                return f'"{value(node)}"'
+        match bool(node.data == 'list'):
+            case True:
+                return '[' + ', '.join((show(item) for item in value(node))) + ']'
         return str(value(node))
 
     def diagnostic(target, code, message, node=None, location=""):
@@ -150,18 +163,22 @@ def analise_semantica(ast):
         target = declared.get(default_name)
         ptype = str(param.children[0])
         pname = str(param.children[1])
-        if target is None:
-            if required:
-                error("E301", f"'{default_name}' não é um bloco declarado; o parâmetro '{pname}' espera uma instância de {ptype}", default, location)
-                return make("invalid", default_name)
-            warn("W601", f"não é possível verificar '{default_name}': o tipo {ptype} não é primitivo, enumerado nem tipo de bloco declarado", default, location)
-            return make("ident", default_name)
+        match bool(target is None):
+            case True:
+                match bool(required):
+                    case True:
+                        error('E301', f"'{default_name}' não é um bloco declarado; o parâmetro '{pname}' espera uma instância de {ptype}", default, location)
+                        return make('invalid', default_name)
+                warn('W601', f"não é possível verificar '{default_name}': o tipo {ptype} não é primitivo, enumerado nem tipo de bloco declarado", default, location)
+                return make('ident', default_name)
         category, btype = target
-        if btype != ptype:
-            error("E302", f"'{default_name}' é {category} {btype}, mas o parâmetro '{pname}' espera {ptype}", default, location)
-            return make("invalid", default_name)
-        if block["category"] == "Experiment":
-            referenced.add(default_name)
+        match bool(btype != ptype):
+            case True:
+                error('E302', f"'{default_name}' é {category} {btype}, mas o parâmetro '{pname}' espera {ptype}", default, location)
+                return make('invalid', default_name)
+        match bool(block['category'] == 'Experiment'):
+            case True:
+                referenced.add(default_name)
         return make("ref", default_name, {"category": category, "type": btype, "name": default_name})
 
     def check_default(block, method, param, location):
@@ -177,66 +194,87 @@ def analise_semantica(ast):
             error("E401", f"parâmetro '{pname}' do tipo {ptype} espera {expected}, mas recebeu {default.data} {show(default)}", default, location)
             return make("invalid", plain(default))
 
-        if ptype in PRIMITIVE_TYPES:
-            return check_primitive(param, location, make, incompatible)
-        if ptype in block_types:
-            if default.data != "ident":
-                return incompatible(f"o nome de um bloco do tipo {ptype}")
-            return resolve_reference(block, param, location, make, True)
-        if ptype in ENUM_TYPES:
-            valid = ENUM_TYPES[ptype]
-            if default.data != "ident":
-                return incompatible(f"um valor de {ptype} ({', '.join(sorted(valid))})")
-            default_name = value(default)
-            if default_name not in valid:
-                error("E402", f"valor '{default_name}' inválido para {ptype}; valores válidos: {', '.join(sorted(valid))}", default, location)
-                return make("invalid", default_name)
-            if name(method) == INTERCEPT_METHOD and default_name == SUSPICIOUS_INTERCEPT_VALUE:
-                warn("W605", f"'{pname}' usa coluna de intercepto '{default_name}'; o intercepto normalmente é uma coluna de uns (ones), como nas demais partições", default, location)
-            return make("enum", default_name)
-        if default.data == "ident":
-            return resolve_reference(block, param, location, make, False)
-        if default.data == "number":
-            raw = value(default)
-            return make("int" if is_integer(default) else "real", number(raw))
-        if default.data == "string":
-            return make("string", value(default))
+        match bool(ptype in PRIMITIVE_TYPES):
+            case True:
+                return check_primitive(param, location, make, incompatible)
+        match bool(ptype in block_types):
+            case True:
+                match bool(default.data != 'ident'):
+                    case True:
+                        return incompatible(f'o nome de um bloco do tipo {ptype}')
+                return resolve_reference(block, param, location, make, True)
+        match bool(ptype in ENUM_TYPES):
+            case True:
+                valid = ENUM_TYPES[ptype]
+                match bool(default.data != 'ident'):
+                    case True:
+                        return incompatible(f'um valor de {ptype} ({', '.join(sorted(valid))})')
+                default_name = value(default)
+                match bool(default_name not in valid):
+                    case True:
+                        error('E402', f"valor '{default_name}' inválido para {ptype}; valores válidos: {', '.join(sorted(valid))}", default, location)
+                        return make('invalid', default_name)
+                match bool(name(method) == INTERCEPT_METHOD and default_name == SUSPICIOUS_INTERCEPT_VALUE):
+                    case True:
+                        warn('W605', f"'{pname}' usa coluna de intercepto '{default_name}'; o intercepto normalmente é uma coluna de uns (ones), como nas demais partições", default, location)
+                return make('enum', default_name)
+        match bool(default.data == 'ident'):
+            case True:
+                return resolve_reference(block, param, location, make, False)
+        match bool(default.data == 'number'):
+            case True:
+                raw = value(default)
+                return make('int' if is_integer(default) else 'real', number(raw))
+        match bool(default.data == 'string'):
+            case True:
+                return make('string', value(default))
         return make("list", plain(default))
 
     def check_primitive(param, location, make, incompatible):
         default = parameter_default(param)
         ptype = str(param.children[0])
         pname = str(param.children[1])
-        if ptype == "Integer":
-            if is_integer(default):
-                return make("int", number(value(default)))
-            return incompatible("um inteiro")
-        if ptype == "Real":
-            if default.data == "number":
-                return make("real", float(value(default)))
-            return incompatible("um número inteiro ou decimal")
-        if ptype == "String":
-            if default.data == "string":
-                return make("string", value(default))
-            return incompatible("uma string")
-        if ptype == "IntegerList":
-            items = value(default) if default.data == "list" else []
-            if default.data != "list" or not all(is_integer(item) for item in items):
-                return incompatible("uma lista de inteiros")
-            if not items:
-                warn("W604", f"IntegerList '{pname}' está vazia", default, location)
-            return make("int_list", [int(value(item)) for item in items])
+        match bool(ptype == 'Integer'):
+            case True:
+                match bool(is_integer(default)):
+                    case True:
+                        return make('int', number(value(default)))
+                return incompatible('um inteiro')
+        match bool(ptype == 'Real'):
+            case True:
+                match bool(default.data == 'number'):
+                    case True:
+                        return make('real', float(value(default)))
+                return incompatible('um número inteiro ou decimal')
+        match bool(ptype == 'String'):
+            case True:
+                match bool(default.data == 'string'):
+                    case True:
+                        return make('string', value(default))
+                return incompatible('uma string')
+        match bool(ptype == 'IntegerList'):
+            case True:
+                items = value(default) if default.data == 'list' else []
+                match bool(default.data != 'list' or not all((is_integer(item) for item in items))):
+                    case True:
+                        return incompatible('uma lista de inteiros')
+                match bool(not items):
+                    case True:
+                        warn('W604', f"IntegerList '{pname}' está vazia", default, location)
+                return make('int_list', [int(value(item)) for item in items])
         raise NotImplementedError(f"tipo primitivo sem regra de compatibilidade: {ptype}")
 
     def check_domain(method, param, location):
         pname = str(param.children[1])
-        if pname not in POSITIVE_PARAMS:
-            return
+        match bool(pname not in POSITIVE_PARAMS):
+            case True:
+                return
         default = parameter_default(param)
         items = value(default) if default.data == "list" else [default]
         for item in items:
-            if item.data == "number" and number(value(item)) <= 0:
-                error("E502", f"'{pname}' deve ser maior que 0, mas recebeu {value(item)}", item, location)
+            match bool(item.data == 'number' and number(value(item)) <= 0):
+                case True:
+                    error('E502', f"'{pname}' deve ser maior que 0, mas recebeu {value(item)}", item, location)
 
     def check_split(method, location):
         values = []
@@ -245,19 +283,23 @@ def analise_semantica(ast):
             default = parameter_default(param)
             pname = str(param.children[1])
             param_location = f"{location}({pname})"
-            if default is None:
-                warn("W602", f"proporção '{pname}' sem valor padrão; não é possível verificar se o split soma 1", param, param_location)
-                return
-            if default.data != "number":
-                return
+            match bool(default is None):
+                case True:
+                    warn('W602', f"proporção '{pname}' sem valor padrão; não é possível verificar se o split soma 1", param, param_location)
+                    return
+            match bool(default.data != 'number'):
+                case True:
+                    return
             proportion = float(value(default))
-            if not 0.0 <= proportion <= 1.0:
-                error("E501", f"proporção '{pname}' = {value(default)} fora do intervalo [0, 1]", default, param_location)
-                return
+            match bool(not 0.0 <= proportion <= 1.0):
+                case True:
+                    error('E501', f"proporção '{pname}' = {value(default)} fora do intervalo [0, 1]", default, param_location)
+                    return
             values.append(proportion)
-        if values and abs(sum(values) - 1.0) > SPLIT_TOLERANCE:
-            names = " + ".join(str(param.children[1]) for param in method_params)
-            error("E501", f"as proporções do split devem somar 1, mas {names} = {sum(values):g}", method, location)
+        match bool(values and abs(sum(values) - 1.0) > SPLIT_TOLERANCE):
+            case True:
+                names = ' + '.join((str(param.children[1]) for param in method_params))
+                error('E501', f'as proporções do split devem somar 1, mas {names} = {sum(values):g}', method, location)
 
     def analyze_method(block, method, location):
         method_name_value = str(method.children[0])
@@ -274,16 +316,18 @@ def analise_semantica(ast):
         for param in method_params:
             pname = str(param.children[1])
             param_location = f"{location}({pname})"
-            if pname in seen:
-                prev_line, prev_col = position(seen[pname])
-                error("E103", f"parâmetro '{pname}' já declarado neste método (linha {prev_line}, coluna {prev_col})", param, param_location)
-                continue
+            match bool(pname in seen):
+                case True:
+                    prev_line, prev_col = position(seen[pname])
+                    error('E103', f"parâmetro '{pname}' já declarado neste método (linha {prev_line}, coluna {prev_col})", param, param_location)
+                    continue
             seen[pname] = param
             pline, pcol = position(param)
             default = parameter_default(param)
             resolved = check_default(block, method, param, param_location) if default is not None else None
-            if default is not None:
-                check_domain(method, param, param_location)
+            match bool(default is not None):
+                case True:
+                    check_domain(method, param, param_location)
             symbol["params"].append({
                 "type": str(param.children[0]),
                 "name": pname,
@@ -291,8 +335,9 @@ def analise_semantica(ast):
                 "line": pline,
                 "col": pcol,
             })
-        if method_name_value in SPLIT_METHODS:
-            check_split(method, location)
+        match bool(method_name_value in SPLIT_METHODS):
+            case True:
+                check_split(method, location)
         return symbol
 
     def analyze_block(decl):
@@ -311,15 +356,17 @@ def analise_semantica(ast):
             method_key = str(method.children[0])
             location = f"{block_name}.{method_key}"
             symbol = analyze_method(block, method, location)
-            if method_key in block["methods"]:
-                prev = block["methods"][method_key]
-                error("E102", f"método '{method_key}' já declarado neste bloco (linha {prev['line']}, coluna {prev['col']})", method, location)
-            else:
-                block["methods"][method_key] = symbol
+            match bool(method_key in block['methods']):
+                case True:
+                    prev = block['methods'][method_key]
+                    error('E102', f"método '{method_key}' já declarado neste bloco (linha {prev['line']}, coluna {prev['col']})", method, location)
+                case False:
+                    block['methods'][method_key] = symbol
         for required in REQUIRED_METHODS.get(category, ()):
-            if required not in block["methods"]:
-                code = "E201" if category == "Model" else "E202"
-                error(code, f"{category} '{block_name}' deve declarar o método '{required}'", decl, block_name)
+            match bool(required not in block['methods']):
+                case True:
+                    code = 'E201' if category == 'Model' else 'E202'
+                    error(code, f"{category} '{block_name}' deve declarar o método '{required}'", decl, block_name)
         return block
 
     first_decl = {}
@@ -328,21 +375,24 @@ def analise_semantica(ast):
         block_type = str(decl.children[0])
         block_name = str(decl.children[1])
         block_types.setdefault(block_type, category)
-        if block_name in first_decl:
-            prev = first_decl[block_name]
-            prev_line, prev_col = position(prev)
-            error("E101", f"nome de instância '{block_name}' já declarado (linha {prev_line}, coluna {prev_col}, {categories[prev.data]} {prev.children[0]})", decl, block_name)
-        else:
-            first_decl[block_name] = decl
-            declared[block_name] = (category, block_type)
+        match bool(block_name in first_decl):
+            case True:
+                prev = first_decl[block_name]
+                prev_line, prev_col = position(prev)
+                error('E101', f"nome de instância '{block_name}' já declarado (linha {prev_line}, coluna {prev_col}, {categories[prev.data]} {prev.children[0]})", decl, block_name)
+            case False:
+                first_decl[block_name] = decl
+                declared[block_name] = (category, block_type)
     for decl in ast.children:
         block = analyze_block(decl)
         block_name = block["name"]
-        if first_decl.get(block_name) is decl:
-            blocks[block_name] = block
+        match bool(first_decl.get(block_name) is decl):
+            case True:
+                blocks[block_name] = block
     for block in blocks.values():
-        if block["category"] in ("Dataset", "Model") and block["name"] not in referenced:
-            warn("W603", f"{block['category']} '{block['name']}' não é referenciado por nenhum Experiment", block, block["name"])
+        match bool(block['category'] in ('Dataset', 'Model') and block['name'] not in referenced):
+            case True:
+                warn('W603', f"{block['category']} '{block['name']}' não é referenciado por nenhum Experiment", block, block['name'])
     errors.sort(key=lambda item: (item["line"] or 0, item["col"] or 0))
     warnings.sort(key=lambda item: (item["line"] or 0, item["col"] or 0))
     return {"ok": not errors, "symbols": {"blocks": blocks}, "errors": errors, "warnings": warnings, "program": ast}
@@ -384,44 +434,53 @@ def avaliador(program):
         return node.data
 
     def default_value(node):
-        if node.data == 'list':
-            return node.children[0].children if node.children else []
+        match bool(node.data == 'list'):
+            case True:
+                return node.children[0].children if node.children else []
         value = str(node.children[0])
         return value[1:-1] if node.data == 'string' else value
 
     def _default_to_python(default):
         """Converte um nó DefaultValue da AST em uma string literal Python."""
-        if default_kind(default) == 'string':
-            return repr(default_value(default))
-        if default_kind(default) == 'number':
-            return str(default_value(default))
-        if default_kind(default) == 'ident':
-            return repr(default_value(default))
-        if default_kind(default) == 'list':
-            items = [_default_to_python(it) for it in default_value(default)]
-            return '[' + ', '.join(items) + ']'
+        match bool(default_kind(default) == 'string'):
+            case True:
+                return repr(default_value(default))
+        match bool(default_kind(default) == 'number'):
+            case True:
+                return str(default_value(default))
+        match bool(default_kind(default) == 'ident'):
+            case True:
+                return repr(default_value(default))
+        match bool(default_kind(default) == 'list'):
+            case True:
+                items = [_default_to_python(it) for it in default_value(default)]
+                return '[' + ', '.join(items) + ']'
         raise ValueError(f'Unknown default kind: {default_kind(default)}')
 
     def _strip_quotes(s):
         """Remove aspas ao redor de um padrão de string, se presentes."""
-        if s.startswith("'") and s.endswith("'"):
-            return s[1:-1]
-        if s.startswith('"') and s.endswith('"'):
-            return s[1:-1]
+        match bool(s.startswith("'") and s.endswith("'")):
+            case True:
+                return s[1:-1]
+        match bool(s.startswith('"') and s.endswith('"')):
+            case True:
+                return s[1:-1]
         return s
 
     def _param_assignment(param):
         """Renderiza um parâmetro como 'nome=padrão' ou apenas 'nome'."""
-        if parameter_default(param) is None:
-            return parameter_name(param)
+        match bool(parameter_default(param) is None):
+            case True:
+                return parameter_name(param)
         return f'{parameter_name(param)}={_default_to_python(parameter_default(param))}'
 
     def _find_param_default(method, pname):
         """Retorna o literal Python para o parâmetro `pname` de `method`, ou None."""
         for p in method_parameters(method):
             default = parameter_default(p)
-            if parameter_name(p) == pname and default is not None:
-                return _default_to_python(default)
+            match bool(parameter_name(p) == pname and default is not None):
+                case True:
+                    return _default_to_python(default)
         return None
 
     def _block_name(literal):
@@ -431,33 +490,41 @@ def avaliador(program):
     def _dataset_name(decl, fallback=None):
         """Retorna o nome do dataset referenciado por uma declaração de experimento."""
         run = declaration_methods(decl)[0] if declaration_methods(decl) else None
-        if run:
-            lit = _find_param_default(run, 'data')
-            if lit:
-                return _block_name(lit)
-        if datasets:
-            return next(iter(datasets))
+        match bool(run):
+            case True:
+                lit = _find_param_default(run, 'data')
+                match bool(lit):
+                    case True:
+                        return _block_name(lit)
+        match bool(datasets):
+            case True:
+                return next(iter(datasets))
         return fallback or 'data'
 
     def _model_name(decl, mtype_hint=None, fallback=None):
         """Retorna o nome do modelo referenciado por uma declaração de experimento."""
         run = declaration_methods(decl)[0] if declaration_methods(decl) else None
-        if run:
-            lit = _find_param_default(run, 'model')
-            if lit:
-                return _block_name(lit)
-        if model_names:
-            return model_names[0]
+        match bool(run):
+            case True:
+                lit = _find_param_default(run, 'model')
+                match bool(lit):
+                    case True:
+                        return _block_name(lit)
+        match bool(model_names):
+            case True:
+                return model_names[0]
         return fallback or 'model'
 
     def _dataset_source_path(dname):
         """Retorna o caminho de origem (path default) do dataset informado."""
         decl = datasets.get(dname)
-        if not decl:
-            return '"data.txt"'
+        match bool(not decl):
+            case True:
+                return '"data.txt"'
         for m in declaration_methods(decl):
-            if method_name(m) == 'source':
-                return _find_param_default(m, 'path') or '"data.txt"'
+            match bool(method_name(m) == 'source'):
+                case True:
+                    return _find_param_default(m, 'path') or '"data.txt"'
         return '"data.txt"'
 
     def _gen_model(decl):
@@ -473,54 +540,64 @@ def avaliador(program):
         train = next((m for m in declaration_methods(decl) if method_name(m) == 'train'), None)
         tparams = {parameter_name(p) for p in method_parameters(train)} if train else set()
         d = lambda k, v: (_find_param_default(train, k) if train else None) or v
-        if tparams & {'threshold', 'learning_rate'}:
-            kind = 'classifier'
-        elif tparams & {'activation', 'weights', 'bias'}:
-            kind = 'mlp'
-        elif 'hidden_neurons' in tparams:
-            kind = 'regressor'
-        else:
-            kind = 'linear'
+        match bool(tparams & {'threshold', 'learning_rate'}):
+            case True:
+                kind = 'classifier'
+            case False:
+                match bool(tparams & {'activation', 'weights', 'bias'}):
+                    case True:
+                        kind = 'mlp'
+                    case False:
+                        match bool('hidden_neurons' in tparams):
+                            case True:
+                                kind = 'regressor'
+                            case False:
+                                kind = 'linear'
         w(f'def {mname}_build(input_dim):')
         w('    model = keras.Sequential([')
         w('        layers.Input(shape=(input_dim,)),')
-        if kind == 'classifier':
-            w("        layers.Dense(8, activation='relu'),")
-        elif kind in ('mlp', 'regressor'):
-            hidden = d('hidden_neurons', '10')
-            activation = d('activation', repr('sigmoid')) if kind == 'mlp' else 'relu'
-            w(f'        layers.Dense({hidden}, activation={activation}),')
+        match bool(kind == 'classifier'):
+            case True:
+                w("        layers.Dense(8, activation='relu'),")
+            case False:
+                match bool(kind in ('mlp', 'regressor')):
+                    case True:
+                        hidden = d('hidden_neurons', '10')
+                        activation = d('activation', repr('sigmoid')) if kind == 'mlp' else 'relu'
+                        w(f'        layers.Dense({hidden}, activation={activation}),')
         w('        layers.Dense(1),')
         w('    ])')
-        if kind == 'classifier':
-            learning_rate = d('learning_rate', '0.01')
-            w(f'    model.compile(optimizer=keras.optimizers.SGD(learning_rate={learning_rate}),')
-            w("                  loss='binary_crossentropy', metrics=['accuracy'])")
-        else:
-            w("    model.compile(optimizer='adam', loss='mse')")
+        match bool(kind == 'classifier'):
+            case True:
+                learning_rate = d('learning_rate', '0.01')
+                w(f'    model.compile(optimizer=keras.optimizers.SGD(learning_rate={learning_rate}),')
+                w("                  loss='binary_crossentropy', metrics=['accuracy'])")
+            case False:
+                w("    model.compile(optimizer='adam', loss='mse')")
         w('    return model')
         w('')
-        if kind == 'classifier':
-            threshold = d('threshold', '0.6')
-            learning_rate = d('learning_rate', '0.01')
-            kernel_offset = d('kernel_offset', '1')
-            kernel_degree = d('kernel_degree', '2')
-            w(f'def {mname}_train(X, Y, threshold={threshold}, learning_rate={learning_rate}, kernel_offset={kernel_offset}, kernel_degree={kernel_degree}):')
-            w('    Xk = (X.dot(X.T) + kernel_offset) ** kernel_degree')
-            w("    Xk = np.asarray(Xk, dtype='float32')")
-            w("    Y = np.asarray(Y, dtype='float32').reshape(-1, 1)")
-            w(f'    model = {mname}_build(Xk.shape[1])')
-            w('    model.fit(Xk, Y, epochs=200, verbose=0)')
-            w("    return {'model': model, 'threshold': threshold, 'kernel_offset': kernel_offset, 'kernel_degree': kernel_degree}")
-        else:
-            hidden = d('hidden_neurons', '10')
-            activation = d('activation', repr('sigmoid')) if kind == 'mlp' else 'relu'
-            w(f'def {mname}_train(X, Y, hidden_neurons={hidden}, activation={activation}):')
-            w("    X = np.asarray(X, dtype='float32')")
-            w("    Y = np.asarray(Y, dtype='float32').reshape(-1, 1)")
-            w(f'    model = {mname}_build(X.shape[1])')
-            w('    model.fit(X, Y, epochs=100, verbose=0)')
-            w("    return {'model': model}")
+        match bool(kind == 'classifier'):
+            case True:
+                threshold = d('threshold', '0.6')
+                learning_rate = d('learning_rate', '0.01')
+                kernel_offset = d('kernel_offset', '1')
+                kernel_degree = d('kernel_degree', '2')
+                w(f'def {mname}_train(X, Y, threshold={threshold}, learning_rate={learning_rate}, kernel_offset={kernel_offset}, kernel_degree={kernel_degree}):')
+                w('    Xk = (X.dot(X.T) + kernel_offset) ** kernel_degree')
+                w("    Xk = np.asarray(Xk, dtype='float32')")
+                w("    Y = np.asarray(Y, dtype='float32').reshape(-1, 1)")
+                w(f'    model = {mname}_build(Xk.shape[1])')
+                w('    model.fit(Xk, Y, epochs=200, verbose=0)')
+                w("    return {'model': model, 'threshold': threshold, 'kernel_offset': kernel_offset, 'kernel_degree': kernel_degree}")
+            case False:
+                hidden = d('hidden_neurons', '10')
+                activation = d('activation', repr('sigmoid')) if kind == 'mlp' else 'relu'
+                w(f'def {mname}_train(X, Y, hidden_neurons={hidden}, activation={activation}):')
+                w("    X = np.asarray(X, dtype='float32')")
+                w("    Y = np.asarray(Y, dtype='float32').reshape(-1, 1)")
+                w(f'    model = {mname}_build(X.shape[1])')
+                w('    model.fit(X, Y, epochs=100, verbose=0)')
+                w("    return {'model': model}")
         w('')
         w(f'def {mname}_predict(model_dict, X):')
         w("    model = model_dict['model']")
@@ -546,98 +623,113 @@ def avaliador(program):
         dm = dataset_methods.get(dname, set())
         indent_w = lambda line='', ind=1: w('    ' * ind + line if line else '')
         w(f'def {declaration_name(decl)}_run({signature}):')
-        if not dm:
-            indent_w('pass  # fluxo do experimento não declarado no DSL')
-            indent_w('return None')
-            indent_w()
-            return
-        if 'python_random_seed' in [parameter_name(p) for p in method_parameters(run)] if run else []:
-            indent_w('import random')
-            indent_w('random.seed(python_random_seed)')
-            indent_w('np.random.seed(python_random_seed)')
-            indent_w('tf.random.set_seed(python_random_seed)')
+        match bool(not dm):
+            case True:
+                indent_w('pass  # fluxo do experimento não declarado no DSL')
+                indent_w('return None')
+                indent_w()
+                return
+        match bool('python_random_seed' in [parameter_name(p) for p in method_parameters(run)] if run else []):
+            case True:
+                indent_w('import random')
+                indent_w('random.seed(python_random_seed)')
+                indent_w('np.random.seed(python_random_seed)')
+                indent_w('tf.random.set_seed(python_random_seed)')
         path = _dataset_source_path(dname)
-        if 'features' in dm and 'targets' in dm:
-            indent_w('X = xor_features()')
-            indent_w('Y = xor_targets()')
-            indent_w(f'trained = {mname}_train(X, Y)')
-            indent_w(f'preds = {mname}_predict(trained, X)')
-            indent_w("print('Predictions:', preds)")
-            indent_w("print('Targets:    ', Y)")
-            indent_w('acc = float(np.mean((preds > 0.5).astype(int) == Y))')
-            indent_w("print(f'Accuracy = {acc}')")
-            indent_w("return {'accuracy': acc, 'predictions': preds}")
-            indent_w()
-            return
+        match bool('features' in dm and 'targets' in dm):
+            case True:
+                indent_w('X = xor_features()')
+                indent_w('Y = xor_targets()')
+                indent_w(f'trained = {mname}_train(X, Y)')
+                indent_w(f'preds = {mname}_predict(trained, X)')
+                indent_w("print('Predictions:', preds)")
+                indent_w("print('Targets:    ', Y)")
+                indent_w('acc = float(np.mean((preds > 0.5).astype(int) == Y))')
+                indent_w("print(f'Accuracy = {acc}')")
+                indent_w("return {'accuracy': acc, 'predictions': preds}")
+                indent_w()
+                return
         indent_w(f'raw = load_source({path})')
         tabular = 'select_features' in dm
-        if tabular:
-            di = _find_param_default(_find_method(dm, dname, 'select_features'), 'drop_initial_columns') or '2'
-            ef = _find_param_default(_find_method(dm, dname, 'select_features'), 'exclude_final_columns') or '2'
-            ofe = _find_param_default(_find_method(dm, dname, 'select_target'), 'offset_from_end') or '2'
-            indent_w(f'X_all = select_features(raw, drop_initial_columns={di}, exclude_final_columns={ef})')
-            indent_w(f'Y_all = select_target(raw, offset_from_end={ofe})')
-            indent_w('n = len(X_all)')
-            indent_w('train_i, valid_i = int(0.6 * n), int(0.2 * n)')
-            indent_w('train_x = X_all.iloc[:train_i]')
-            indent_w('train_y = Y_all.iloc[:train_i]')
-            indent_w('valid_x = X_all.iloc[train_i:train_i + valid_i]')
-            indent_w('valid_y = Y_all.iloc[train_i:train_i + valid_i]')
-            indent_w('test_x = X_all.iloc[train_i + valid_i:]')
-            indent_w('test_y = Y_all.iloc[train_i + valid_i:]')
-            indent_w('mins, maxs = np.min(train_x, axis=0), np.max(train_x, axis=0)')
-            indent_w('denom = maxs - mins')
-            indent_w('denom[denom == 0] = 1')
-            indent_w('train_x = ((train_x - mins) / denom).values')
-            indent_w('valid_x = ((valid_x - mins) / denom).values')
-            indent_w('test_x = ((test_x - mins) / denom).values')
-            indent_w('min_t, max_t = np.min(train_y), np.max(train_y)')
-            indent_w('train_y = ((train_y - min_t) / (max_t - min_t)).values')
-            indent_w('valid_y = ((valid_y - min_t) / (max_t - min_t)).values')
-            indent_w('test_y = test_y.values')
-        else:
-            train = _find_param_default(_find_method(dm, dname, 'split'), 'train') or '0.6'
-            validation = _find_param_default(_find_method(dm, dname, 'split'), 'validation') or '0.2'
-            test = _find_param_default(_find_method(dm, dname, 'split'), 'test') or '0.2'
-            indent_w(f'train_s, valid_s, test_s = split_data(raw, train={train}, validation={validation}, test={test})')
-            if 'normalize_min_max' in dm:
-                indent_w('train_s, valid_s, test_s, mins, maxs = normalize_min_max(train_s, valid_s, test_s)')
+        match bool(tabular):
+            case True:
+                di = _find_param_default(_find_method(dm, dname, 'select_features'), 'drop_initial_columns') or '2'
+                ef = _find_param_default(_find_method(dm, dname, 'select_features'), 'exclude_final_columns') or '2'
+                ofe = _find_param_default(_find_method(dm, dname, 'select_target'), 'offset_from_end') or '2'
+                indent_w(f'X_all = select_features(raw, drop_initial_columns={di}, exclude_final_columns={ef})')
+                indent_w(f'Y_all = select_target(raw, offset_from_end={ofe})')
+                indent_w('n = len(X_all)')
+                indent_w('train_i, valid_i = int(0.6 * n), int(0.2 * n)')
+                indent_w('train_x = X_all.iloc[:train_i]')
+                indent_w('train_y = Y_all.iloc[:train_i]')
+                indent_w('valid_x = X_all.iloc[train_i:train_i + valid_i]')
+                indent_w('valid_y = Y_all.iloc[train_i:train_i + valid_i]')
+                indent_w('test_x = X_all.iloc[train_i + valid_i:]')
+                indent_w('test_y = Y_all.iloc[train_i + valid_i:]')
+                indent_w('mins, maxs = np.min(train_x, axis=0), np.max(train_x, axis=0)')
+                indent_w('denom = maxs - mins')
+                indent_w('denom[denom == 0] = 1')
+                indent_w('train_x = ((train_x - mins) / denom).values')
+                indent_w('valid_x = ((valid_x - mins) / denom).values')
+                indent_w('test_x = ((test_x - mins) / denom).values')
+                indent_w('min_t, max_t = np.min(train_y), np.max(train_y)')
+                indent_w('train_y = ((train_y - min_t) / (max_t - min_t)).values')
+                indent_w('valid_y = ((valid_y - min_t) / (max_t - min_t)).values')
+                indent_w('test_y = test_y.values')
+            case False:
+                train = _find_param_default(_find_method(dm, dname, 'split'), 'train') or '0.6'
+                validation = _find_param_default(_find_method(dm, dname, 'split'), 'validation') or '0.2'
+                test = _find_param_default(_find_method(dm, dname, 'split'), 'test') or '0.2'
+                indent_w(f'train_s, valid_s, test_s = split_data(raw, train={train}, validation={validation}, test={test})')
+                match bool('normalize_min_max' in dm):
+                    case True:
+                        indent_w('train_s, valid_s, test_s, mins, maxs = normalize_min_max(train_s, valid_s, test_s)')
         params = [parameter_name(p) for p in method_parameters(run)] if run else []
-        if 'max_dimension' in params and 'create_lags' in dm:
-            step = 'int(step_ahead)' if 'step_ahead' in params else '1'
-            indent_w('candidates = range(1, int(max_dimension) + 1)')
-        elif 'hidden_neurons' in params:
-            indent_w('candidates = hidden_neurons')
-        else:
-            indent_w('candidates = [None]')
+        match bool('max_dimension' in params and 'create_lags' in dm):
+            case True:
+                step = 'int(step_ahead)' if 'step_ahead' in params else '1'
+                indent_w('candidates = range(1, int(max_dimension) + 1)')
+            case False:
+                match bool('hidden_neurons' in params):
+                    case True:
+                        indent_w('candidates = hidden_neurons')
+                    case False:
+                        indent_w('candidates = [None]')
         indent_w("best_value = float('inf')")
         indent_w('best = None')
         indent_w('errors = []')
         indent_w('for c in candidates:')
-        if 'create_lags' in dm and 'max_dimension' in params:
-            indent_w(f'train_x, train_y = create_lags(train_s, c, {step})', 2)
-            indent_w(f'valid_x, valid_y = create_lags(valid_s, c, {step})', 2)
-            indent_w(f'test_x, test_y = create_lags(test_s, c, {step})', 2)
-            if 'add_intercept' in dm:
-                indent_w('train_x, valid_x, test_x = add_intercept(train_x, valid_x, test_x)', 2)
-        elif not tabular:
-            indent_w('train_x, train_y = train_s, train_s', 2)
-            indent_w('valid_x, valid_y = valid_s, valid_s', 2)
-            indent_w('test_x, test_y = test_s, test_s', 2)
-        if 'hidden_neurons' in params:
-            indent_w(f'trained = {mname}_train(train_x, train_y, c)', 2)
-        else:
-            indent_w(f'trained = {mname}_train(train_x, train_y)', 2)
+        match bool('create_lags' in dm and 'max_dimension' in params):
+            case True:
+                indent_w(f'train_x, train_y = create_lags(train_s, c, {step})', 2)
+                indent_w(f'valid_x, valid_y = create_lags(valid_s, c, {step})', 2)
+                indent_w(f'test_x, test_y = create_lags(test_s, c, {step})', 2)
+                match bool('add_intercept' in dm):
+                    case True:
+                        indent_w('train_x, valid_x, test_x = add_intercept(train_x, valid_x, test_x)', 2)
+            case False:
+                match bool(not tabular):
+                    case True:
+                        indent_w('train_x, train_y = train_s, train_s', 2)
+                        indent_w('valid_x, valid_y = valid_s, valid_s', 2)
+                        indent_w('test_x, test_y = test_s, test_s', 2)
+        match bool('hidden_neurons' in params):
+            case True:
+                indent_w(f'trained = {mname}_train(train_x, train_y, c)', 2)
+            case False:
+                indent_w(f'trained = {mname}_train(train_x, train_y)', 2)
         indent_w(f'pred_val = {mname}_predict(trained, valid_x)', 2)
         indent_w('err = float(np.mean((pred_val - valid_y) ** 2))', 2)
         indent_w('errors.append(err)', 2)
-        indent_w('if err < best_value:', 2)
-        indent_w('best_value = err', 3)
-        indent_w('best = (trained, test_x, test_y)', 3)
+        indent_w('match err < best_value:', 2)
+        indent_w('case True:', 3)
+        indent_w('best_value = err', 4)
+        indent_w('best = (trained, test_x, test_y)', 4)
         indent_w('trained, test_x, test_y = best')
         indent_w(f'pred_test = {mname}_predict(trained, test_x)')
-        if tabular:
-            indent_w('pred_test = pred_test * (max_t - min_t) + min_t')
+        match bool(tabular):
+            case True:
+                indent_w('pred_test = pred_test * (max_t - min_t) + min_t')
         indent_w('mse_test = float(np.mean((pred_test - test_y) ** 2))')
         indent_w("print(f'Best validation MSE = {best_value}')")
         indent_w("print(f'MSE test = {mse_test}')")
@@ -646,11 +738,13 @@ def avaliador(program):
 
     def _find_method(method_names, dname, mname):
         """Retorna o MethodDecl para `mname` do dataset `dname`, ou None."""
-        if mname not in method_names:
-            return None
+        match bool(mname not in method_names):
+            case True:
+                return None
         decl = datasets.get(dname)
-        if not decl:
-            return None
+        match bool(not decl):
+            case True:
+                return None
         return next((m for m in declaration_methods(decl) if method_name(m) == mname), None)
     for decl in program.children:
         match decl.data:
@@ -688,10 +782,35 @@ def avaliador(program):
 def interpretador(programa):
     ast = parser.parse(programa)
     resultado = analise_semantica(ast)
-    if not resultado["ok"]:
-        erros = "\n".join(
-            f"linha {erro['line']}, coluna {erro['col']}: {erro['code']} {erro['location']}: {erro['message']}"
-            for erro in resultado["errors"]
-        )
-        raise ValueError(f"{len(resultado['errors'])} erro(s) semântico(s):\n{erros}")
+    match bool(not resultado['ok']):
+        case True:
+            erros = '\n'.join((f'linha {erro['line']}, coluna {erro['col']}: {erro['code']} {erro['location']}: {erro['message']}' for erro in resultado['errors']))
+            raise ValueError(f'{len(resultado['errors'])} erro(s) semântico(s):\n{erros}')
     return avaliador(ast)
+
+prog = """
+Dataset TimeSeries: pollution {
+    method source(String path = "pollutn.txt") -> TimeSeries;
+    method split(Real train = 0.6, Real validation = 0.2, Real test = 0.2) -> Partitions;
+    method normalize_min_max(Partition fit_on = train) -> TimeSeries;
+    method create_lags(Integer dimension, Integer step_ahead) -> SupervisedDataset;
+    method add_intercept(Train train = ones, Validation validation = zeros, Test test = ones) -> Partitions;
+}
+
+Model LinearRegression: linear_regression {
+    method train(Train X, Target Y) -> LinearRegression;
+    method predict(Dataset X) -> Prediction;
+}
+
+Experiment ValidationSearch: pollution_forecast {
+    method run(
+        TimeSeries data = pollution,
+        LinearRegression model = linear_regression,
+        Integer max_dimension = 30,
+        Integer step_ahead = 1,
+        Metric validation_metric = MSE
+    ) -> TestEvaluation;
+}
+"""
+
+print(interpretador(prog))
