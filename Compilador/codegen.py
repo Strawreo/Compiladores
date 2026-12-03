@@ -185,7 +185,7 @@ class Codegen:
             self.w("        layers.Dense(8, activation='relu'),")
         elif kind in ("mlp", "regressor"):
             hidden = d("hidden_neurons", "10")
-            activation = d("activation", repr('sigmoid')) if kind == "mlp" else "relu"
+            activation = d("activation", repr('sigmoid')) if kind == "mlp" else repr('relu')
             self.w(f"        layers.Dense({hidden}, activation={activation}),")
         self.w("        layers.Dense(1),")
         self.w("    ])")
@@ -217,7 +217,7 @@ class Codegen:
                  "'kernel_offset': kernel_offset, 'kernel_degree': kernel_degree}")
         else:
             hidden = d("hidden_neurons", "10")
-            activation = d("activation", repr('sigmoid')) if kind == "mlp" else "relu"
+            activation = d("activation", repr('sigmoid')) if kind == "mlp" else repr('relu')
             self.w(
                 f"def {mname}_train(X, Y, hidden_neurons={hidden}, activation={activation}):"
             )
