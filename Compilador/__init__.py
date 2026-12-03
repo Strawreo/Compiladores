@@ -1,5 +1,5 @@
-"""ML DSL interpreter / transpiler package."""
+"""ML DSL compiler package."""
 
-from .interpreter import interpret, interpret_file
+from .compilador import analise_semantica, avaliador, interpretador, parser
 
-__all__ = ["interpret", "interpret_file"]
+__all__ = ["analise_semantica", "avaliador", "interpretador", "parser"]

@@ -1,40 +1,30 @@
-"""CLI entry point for the ML DSL transpiler.
-
-Usage:
-    python -m Compilador.main entrada.lang [saida.py]
-"""
+"""CLI entry point for the ML DSL transpiler."""
 
 import argparse
 import sys
+
+from lark.exceptions import UnexpectedInput
 
 from .interpreter import interpret_file
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    cli = argparse.ArgumentParser(
         description="Transpile ML DSL (.lang) files into equivalent Python code."
     )
-    parser.add_argument("input", help="Input .lang file")
-    parser.add_argument(
-        "-o", "--output", default=None, help="Output .py file (default: print to stdout)"
-    )
-    args = parser.parse_args(argv)
-
+    cli.add_argument("input", help="Input .lang file")
+    cli.add_argument("-o", "--output", default=None, help="Output .py file")
+    args = cli.parse_args(argv)
     try:
         code = interpret_file(args.input, args.output)
-    except FileNotFoundError as exc:
-        print(f"Error: file not found: {exc}", file=sys.stderr)
-        return 1
-    except Exception as exc:  # noqa: BLE001
+    except (OSError, UnexpectedInput, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
-
     if args.output is None:
         print(code)
     else:
         print(f"Generated {args.output}")
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

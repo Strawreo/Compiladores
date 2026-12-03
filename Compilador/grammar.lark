@@ -10,7 +10,7 @@ dataset_decl: "Dataset" CNAME ":" CNAME "{" interface_method+ "}"
 model_decl: "Model" CNAME ":" CNAME "{" interface_method+ "}"
 experiment_decl: "Experiment" CNAME ":" CNAME "{" interface_method+ "}"
 
-interface_method: "method" CNAME "(" parameter_list ")" "->" CNAME ";"
+interface_method: "method" CNAME "(" parameter_list? ")" "->" CNAME ";"
 parameter_list: parameter ("," parameter)*
 parameter: CNAME CNAME ("=" default_value)?
 
@@ -19,7 +19,7 @@ parameter: CNAME CNAME ("=" default_value)?
               | ESCAPED_STRING
               | list_literal
 
-list_literal: "[" list_items "]"
+list_literal: "[" list_items? "]"
 list_items: default_value ("," default_value)*
 
 %import common.CNAME

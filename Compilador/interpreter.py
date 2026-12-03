@@ -1,21 +1,16 @@
-"""Interpreter / transpiler orchestration for the ML DSL."""
+"""Compatibility exports for source interpretation and transpilation."""
 
-from .parser import parse_source
-from .codegen import Codegen
+from .compilador import interpretador
 
-
-def interpret(source_text):
-    """Parse DSL source text and return generated Python code (str)."""
-    program = parse_source(source_text)
-    return Codegen().generate(program)
+interpret = interpretador
 
 
 def interpret_file(input_path, output_path=None):
-    """Read a .lang file, transpile it, and optionally write the .py output."""
-    with open(input_path, "r", encoding="utf-8") as fh:
-        source = fh.read()
-    python_code = interpret(source)
-    if output_path:
-        with open(output_path, "w", encoding="utf-8") as fh:
-            fh.write(python_code)
-    return python_code
+    with open(input_path, encoding="utf-8") as source_file:
+        code = interpretador(source_file.read())
+    if output_path is not None:
+        with open(output_path, "w", encoding="utf-8") as output_file:
+            output_file.write(code)
+    return code
+
+__all__ = ["interpret", "interpret_file", "interpretador"]
