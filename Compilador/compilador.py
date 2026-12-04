@@ -399,8 +399,6 @@ def analise_semantica(ast):
 
 # 3. Geração de código
 # ---------------------------------------------------------------------------
-DATASET_MODULE = "dsl_datasets"
-
 def avaliador(program):
     lines = []
     model_names = []
@@ -563,7 +561,7 @@ def avaliador(program):
                 match bool(kind in ('mlp', 'regressor')):
                     case True:
                         hidden = d('hidden_neurons', '10')
-                        activation = d('activation', repr('sigmoid')) if kind == 'mlp' else 'relu'
+                        activation = d('activation', repr('sigmoid')) if kind == 'mlp' else repr('relu')
                         w(f'        layers.Dense({hidden}, activation={activation}),')
         w('        layers.Dense(1),')
         w('    ])')
@@ -583,15 +581,16 @@ def avaliador(program):
                 kernel_offset = d('kernel_offset', '1')
                 kernel_degree = d('kernel_degree', '2')
                 w(f'def {mname}_train(X, Y, threshold={threshold}, learning_rate={learning_rate}, kernel_offset={kernel_offset}, kernel_degree={kernel_degree}):')
+                w("    X = np.asarray(X, dtype='float32')")
                 w('    Xk = (X.dot(X.T) + kernel_offset) ** kernel_degree')
                 w("    Xk = np.asarray(Xk, dtype='float32')")
                 w("    Y = np.asarray(Y, dtype='float32').reshape(-1, 1)")
                 w(f'    model = {mname}_build(Xk.shape[1])')
                 w('    model.fit(Xk, Y, epochs=200, verbose=0)')
-                w("    return {'model': model, 'threshold': threshold, 'kernel_offset': kernel_offset, 'kernel_degree': kernel_degree}")
+                w("    return {'model': model, 'X_train': X.copy(), 'threshold': threshold, 'kernel_offset': kernel_offset, 'kernel_degree': kernel_degree}")
             case False:
                 hidden = d('hidden_neurons', '10')
-                activation = d('activation', repr('sigmoid')) if kind == 'mlp' else 'relu'
+                activation = d('activation', repr('sigmoid')) if kind == 'mlp' else repr('relu')
                 w(f'def {mname}_train(X, Y, hidden_neurons={hidden}, activation={activation}):')
                 w("    X = np.asarray(X, dtype='float32')")
                 w("    Y = np.asarray(Y, dtype='float32').reshape(-1, 1)")
@@ -602,7 +601,14 @@ def avaliador(program):
         w(f'def {mname}_predict(model_dict, X):')
         w("    model = model_dict['model']")
         w("    X = np.asarray(X, dtype='float32')")
-        w('    preds = model.predict(X, verbose=0)')
+        match bool(kind == 'classifier'):
+            case True:
+                w("    X_train = np.asarray(model_dict['X_train'], dtype='float32')")
+                w("    Xk = (X.dot(X_train.T) + model_dict['kernel_offset']) ** model_dict['kernel_degree']")
+                w("    Xk = np.asarray(Xk, dtype='float32')")
+                w('    preds = model.predict(Xk, verbose=0)')
+            case False:
+                w('    preds = model.predict(X, verbose=0)')
         w('    return preds.reshape(-1)')
         w('')
 
@@ -755,19 +761,13 @@ def avaliador(program):
                 model_names.append(declaration_name(decl))
                 model_methods[declaration_name(decl)] = {method_name(method) for method in declaration_methods(decl)}
     w('# Gerado pelo transpiler do DSL de ML (Compilador/compilador.py)')
-    w('# Este arquivo depende de numpy, pandas, tensorflow e dsl_datasets.')
+    w('# Este arquivo depende de numpy, pandas, tensorflow e dos helpers de dataset do ambiente.')
     w('')
     w('import numpy as np')
     w('import pandas as pd')
     w('import tensorflow as tf')
     w('from tensorflow import keras')
     w('from tensorflow.keras import layers')
-    w('')
-    w(f'from {DATASET_MODULE} import (')
-    w('    load_source, split_data, normalize_min_max, create_lags,')
-    w('    add_intercept, xor_features, xor_targets,')
-    w('    select_features, select_target,')
-    w(')')
     w('')
     for decl in program.children:
         match decl.data:

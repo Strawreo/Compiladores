@@ -116,6 +116,50 @@ Experiment E: experiment {
 
 
 class CompilerFlowTests(unittest.TestCase):
+    def test_keras_activation_defaults_are_python_string_literals(self):
+        source = """
+Dataset Data: data {
+    method source(String path = "data.txt") -> Data;
+    method split(Real train = 0.6, Real validation = 0.2, Real test = 0.2) -> Partitions;
+}
+Model Regressor: model {
+    method train(Train X, Target Y, Integer hidden_neurons = 10) -> Regressor;
+    method predict(Dataset X) -> Prediction;
+}
+Experiment Run: experiment {
+    method run(Data data = data, Regressor model = model) -> Result;
+}
+"""
+        code = interpretador(source)
+        compile(code, "generated.py", "exec")
+        self.assertIn("layers.Dense(10, activation='relu')", code)
+        self.assertIn("activation='relu'):", code)
+        self.assertNotIn("activation=relu", code)
+
+    def test_custom_keras_activation_default_is_quoted(self):
+        source = """
+Dataset Data: data {
+    method source(String path = "data.txt") -> Data;
+    method split(Real train = 0.6, Real validation = 0.2, Real test = 0.2) -> Partitions;
+}
+Model Network: model {
+    method train(
+        Train X,
+        Target Y,
+        Integer hidden_neurons = 10,
+        ActivationFunction activation = sigmoid
+    ) -> Network;
+    method predict(Dataset X) -> Prediction;
+}
+Experiment Run: experiment {
+    method run(Data data = data, Network model = model) -> Result;
+}
+"""
+        code = interpretador(source)
+        compile(code, "generated.py", "exec")
+        self.assertIn("layers.Dense(10, activation='sigmoid')", code)
+        self.assertIn("activation='sigmoid'):", code)
+
     def test_generated_python_compiles_for_all_examples(self):
         for name in (
             "exemplo_pollutn.lang",
@@ -129,6 +173,7 @@ class CompilerFlowTests(unittest.TestCase):
                 code = avaliador(tree)
                 compile(code, name, "exec")
                 self.assertIn("_run(", code)
+                self.assertNotIn("from dsl_datasets import", code)
 
     def test_interpretador_validates_before_generating_code(self):
         invalid = "Model M: m { method train(Train X) -> M; }"
@@ -138,6 +183,13 @@ class CompilerFlowTests(unittest.TestCase):
         valid = read_example("exemplo_perceptron.lang")
         generated = interpretador(valid)
         compile(generated, "exemplo_perceptron.py", "exec")
+
+    def test_classifier_generation_uses_cross_kernel_for_prediction(self):
+        generated = interpretador(read_example("exemplo_perceptron.lang"))
+        compile(generated, "exemplo_perceptron.py", "exec")
+        self.assertIn("'X_train': X.copy()", generated)
+        self.assertIn("X.dot(X_train.T)", generated)
+        self.assertIn("model.predict(Xk, verbose=0)", generated)
 
 
 if __name__ == "__main__":
